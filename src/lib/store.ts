@@ -9,7 +9,7 @@
 // it is a development fallback only, never a production database.
 
 import { randomUUID } from "node:crypto";
-import type { TargetSnapshot } from "./dates";
+import { shiftLocalDate, type TargetSnapshot } from "./dates.ts";
 
 export interface FoodEntry {
   id: string;
@@ -128,7 +128,65 @@ export function createEntry(input: {
     deletedAt: null,
   };
   getStore().entries.push(entry);
+  // Freeze the target active on the entry's date at creation time so a
+  // later goal change can never rewrite that day (AC-25).
+  materialiseSnapshot(entry.localDate, currentTarget());
   return entry;
+}
+
+export type EntryInput = Parameters<typeof createEntry>[0];
+
+// One submission: >1 item shares a groupId rendered as a bordered grouped
+// card (AC-17); a single item stays ungrouped.
+export function createEntriesSubmission(inputs: EntryInput[]): FoodEntry[] {
+  if (inputs.length === 0) return [];
+  const groupId = inputs.length > 1 ? newId() : null;
+  return inputs.map((input) => createEntry({ ...input, groupId }));
+}
+
+export function currentTarget(): Omit<TargetSnapshot, "date"> {
+  const settings = getSettings();
+  if (settings.manualGoal) return { ...settings.manualGoal, kind: "limit" };
+  return (
+    settings.goal ?? { kcal: 2000, proteinG: 150, carbsG: 200, fatG: 65, kind: "limit" as const }
+  );
+}
+
+export function materialiseSnapshot(
+  localDate: string,
+  goal: Omit<TargetSnapshot, "date">
+): TargetSnapshot {
+  const store = getStore();
+  const existing = store.snapshots.find((s) => s.date === localDate);
+  if (existing) return existing;
+  const snapshot: TargetSnapshot = { date: localDate, ...goal };
+  store.snapshots.push(snapshot);
+  return snapshot;
+}
+
+// Fill every missing date before `localDate` (back to the earliest known
+// date) with `goal` — the target that was active then (AC-25).
+function backfillSnapshotsBefore(localDate: string, goal: Omit<TargetSnapshot, "date">): void {
+  const store = getStore();
+  const known = [
+    ...store.snapshots.map((s) => s.date),
+    ...store.entries.map((e) => e.localDate),
+    localDate,
+  ].sort();
+  let cursor = known[0];
+  let guard = 0;
+  while (cursor < localDate && guard++ < 4000) {
+    materialiseSnapshot(cursor, goal);
+    cursor = shiftLocalDate(cursor, 1);
+  }
+}
+
+// Target for a date for serving: snapshot if present, else materialise
+// one from the current target so future goal changes cannot rewrite it.
+export function resolveStoredTarget(localDate: string): TargetSnapshot {
+  const existing = getStore().snapshots.find((s) => s.date === localDate);
+  if (existing) return existing;
+  return materialiseSnapshot(localDate, currentTarget());
 }
 
 export function updateEntry(
@@ -165,18 +223,33 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   return settings;
 }
 
-// Sets (or replaces) today's snapshot and the current goal. Snapshots for
-// completed past dates are never touched here (AC-25).
+// Sets (or replaces) the snapshot for `localDate` and the current goal.
+// Before the new goal takes over, every earlier date without a snapshot
+// is backfilled with the previously active target, and existing past
+// snapshots are never rewritten (AC-25).
 export function setGoalForDate(
   localDate: string,
   goal: Omit<TargetSnapshot, "date">
 ): TargetSnapshot {
   const store = getStore();
+  backfillSnapshotsBefore(localDate, currentTarget());
   const snapshot: TargetSnapshot = { date: localDate, ...goal };
   const idx = store.snapshots.findIndex((s) => s.date === localDate);
   if (idx >= 0) store.snapshots[idx] = snapshot;
   else store.snapshots.push(snapshot);
   store.settings.goal = goal;
+  return snapshot;
+}
+
+// Manual override (AC-30): writes the override as the snapshot for the
+// given date (so it wins for that day at any time) and records it as the
+// current manual goal.
+export function applyManualOverride(
+  localDate: string,
+  input: { kcal: number; proteinG: number; carbsG: number; fatG: number }
+): TargetSnapshot {
+  const snapshot = setGoalForDate(localDate, { ...input, kind: "limit" });
+  getStore().settings.manualGoal = input;
   return snapshot;
 }
 

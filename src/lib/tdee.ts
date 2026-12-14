@@ -161,16 +161,24 @@ export function calculateTdee(profile: TdeeProfile): TdeeResult {
   const inchesOver5ft = heightCm / 2.54 - 60;
   const male = profile.gender === "male";
   const idealWeightKg = {
-    devine: (male ? 50 : 45.5) + (male ? 2.3 : 2.3) * inchesOver5ft,
-    hamwi: (male ? 48.1 : 43.3) + (male ? 2.7 : 2.2) * inchesOver5ft,
+    devine: (male ? 50 : 45.5) + 2.3 * inchesOver5ft,
+    // Hamwi: men 48.1kg + 2.7kg/in over 5ft; women 45.36kg (100lb) +
+    // 2.268kg/in (5lb/in) — matches tdeecalculator.net (verified live
+    // 2026-12-15: female 165cm -> 56kg; male 180cm -> 77kg).
+    hamwi: male
+      ? 48.1 + 2.7 * inchesOver5ft
+      : 45.36 + 2.26796 * inchesOver5ft,
     robinson: (male ? 52 : 49) + (male ? 1.9 : 1.7) * inchesOver5ft,
     miller: (male ? 56.2 : 53.1) + (male ? 1.41 : 1.36) * inchesOver5ft,
   };
 
-  // Berkhan-style maximum muscular potential (lean-mass ceiling).
-  // Encoded by the acceptance tests for shape/monotonicity only (A8);
-  // exact tdeecalculator.net parity is verified manually in T8.
-  const maxMuscularPotentialKg = 0.00222 * Math.pow(heightCm, 2);
+  // Berkhan maximum muscular potential, as displayed by
+  // tdeecalculator.net: body weight at 5% body fat = height(cm) - 100
+  // for male profiles (verified live 2026-12-15 at 160/170/180/190/200cm
+  // -> 60/70/80/90/100kg). The site shows no such section for female
+  // profiles; the same height-based value is returned so AC-29's output
+  // is always present. (Supersedes the shape-only A8 encoding.)
+  const maxMuscularPotentialKg = heightCm - 100;
 
   return {
     bmr,

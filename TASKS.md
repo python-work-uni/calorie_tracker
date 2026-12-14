@@ -23,10 +23,11 @@ stack before merge.
 ## Acceptance tests (Phase 1, encoded at /acceptance)
 
 Encoded 2026-12-15 as red-by-design tests in `tests/` (run: `npm test`;
-18 tests, 0 pass / 18 fail, every failure an assertion naming the unmet
-criterion — not a setup/compile error). Left uncommitted for `/implement`
-to turn green (no git repository exists yet). `SPEC.md` acceptance criteria
-were already numbered and testable, so `SPEC.md` was not changed.
+initially 18 tests, 0 pass / 18 fail, every failure an assertion naming the
+unmet criterion — not a setup/compile error). Turned green during
+`/implement` and committed with Phase 1 (`d6020da`); `/fix` regression
+tests were added in `tests/verify-fixes.test.mjs`. `SPEC.md` acceptance
+criteria were already numbered and testable, so `SPEC.md` was not changed.
 
 Criterion → evidence mapping:
 

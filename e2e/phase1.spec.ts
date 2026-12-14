@@ -45,6 +45,34 @@ test("manual entry saves, appears in day list, delete shows Undo and Undo restor
   await expect(page.getByText("E2E test eggs")).toBeVisible();
 });
 
+test("persisted theme is applied on load after reload (AC-31, verify-fix)", async ({ page }) => {
+  await signIn(page);
+  await page.getByLabel("Theme").selectOption("dark");
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+    .toBe("dark");
+  await page.reload();
+  await expect(page.getByText("Calorie Tracker").first()).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+    .toBe("dark");
+});
+
+test("multi-item manual submission renders as one grouped card with subtotal (AC-17, verify-fix)", async ({ page }) => {
+  await signIn(page);
+  const section = page.locator("#manual-entry");
+  await section.getByLabel("Name", { exact: true }).fill("Group item alpha");
+  await section.getByLabel("Calories (kcal)").fill("140");
+  await section.getByRole("button", { name: "Add another item" }).click();
+  await section.getByLabel("Item 2 name").fill("Group item beta");
+  await section.getByLabel("Item 2 calories (kcal)").fill("60");
+  await section.getByRole("button", { name: "Add entry" }).click();
+  await expect(page.getByText("Group item alpha")).toBeVisible();
+  await expect(page.getByText("Group item beta")).toBeVisible();
+  // Grouped-card subtotal line: 140 + 60 = 200 kcal.
+  await expect(page.getByText(/200 kcal · P/)).toBeVisible();
+});
+
 test("TDEE calculator computes BMR and can set a daily goal (AC-28, AC-30)", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "Calculate" }).click();

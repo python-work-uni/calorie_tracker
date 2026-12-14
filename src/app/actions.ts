@@ -11,20 +11,22 @@ import {
   validateSession,
 } from "@/lib/auth";
 import {
+  applyManualOverride,
+  createEntriesSubmission,
   createEntry,
   getSettings,
   getStore,
   listEntries,
-  listSnapshots,
   restoreEntry,
+  resolveStoredTarget,
   setGoalForDate,
   softDeleteEntry,
   updateEntry,
   updateSettings,
+  type EntryInput,
   type FoodEntry,
 } from "@/lib/store";
 import { scaleByGrams, scaleByQuantity } from "@/lib/scaling";
-import { targetForDate, type TargetSnapshot } from "@/lib/dates";
 
 async function requireSession(): Promise<void> {
   const cookieStore = await cookies();
@@ -43,14 +45,10 @@ export interface DayView {
 export async function getDay(localDate: string): Promise<DayView> {
   await requireSession();
   const settings = getSettings();
-  const currentGoal = settings.manualGoal
-    ? { ...settings.manualGoal, kind: "limit" as const }
-    : (settings.goal ?? { kcal: 2000, proteinG: 150, carbsG: 200, fatG: 65, kind: "limit" as const });
-  const resolved = targetForDate(
-    listSnapshots(),
-    currentGoal,
-    localDate
-  ) as TargetSnapshot;
+  // Snapshot for the date if one was frozen; otherwise materialise the
+  // currently active target for this date so later goal changes cannot
+  // retroactively rewrite it (AC-25/AC-30).
+  const resolved = resolveStoredTarget(localDate);
   return {
     date: localDate,
     entries: listEntries(localDate),
@@ -78,6 +76,12 @@ export async function addManualEntry(input: {
 }): Promise<FoodEntry> {
   await requireSession();
   return createEntry(input);
+}
+
+// Multi-item submission: items saved together share a group (AC-17).
+export async function addManualEntries(inputs: EntryInput[]): Promise<FoodEntry[]> {
+  await requireSession();
+  return createEntriesSubmission(inputs);
 }
 
 export async function editEntry(
@@ -163,14 +167,14 @@ export async function applyGoal(
   updateSettings({ manualGoal: null });
 }
 
-export async function overrideGoal(input: {
-  kcal: number;
-  proteinG: number;
-  carbsG: number;
-  fatG: number;
-}): Promise<void> {
+export async function overrideGoal(
+  input: { kcal: number; proteinG: number; carbsG: number; fatG: number },
+  localDate: string
+): Promise<void> {
   await requireSession();
-  updateSettings({ manualGoal: input });
+  // Written as the viewed date's snapshot so the override takes effect
+  // for that day at any time, even if a goal snapshot already exists (AC-30).
+  applyManualOverride(localDate, input);
 }
 
 export async function changePasscode(current: string, next: string): Promise<{ ok: boolean; error?: string }> {

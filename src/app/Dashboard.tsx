@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  addManualEntries,
   addManualEntry,
   applyGoal,
   changePasscode,
@@ -34,6 +35,15 @@ function todayKey(): string {
   return localDateKey(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
 }
 
+// Applies the persisted theme preference to <html> (AC-31). "system"
+// removes the attribute so the CSS prefers-color-scheme rules apply
+// (AMOLED true-black in dark mode).
+function applyThemeSetting(t: "system" | "light" | "dark") {
+  const root = document.documentElement;
+  if (t === "system") delete root.dataset.theme;
+  else root.dataset.theme = t;
+}
+
 export default function Dashboard() {
   const [date, setDate] = useState<string>(() => todayKey());
   const [day, setDay] = useState<DayView | null>(null);
@@ -57,6 +67,7 @@ export default function Dashboard() {
         if (!cancelled) {
           setDay(d);
           setError(null);
+          applyThemeSetting(d.settings.theme);
         }
       })
       .catch(() => {
@@ -212,7 +223,7 @@ export default function Dashboard() {
           await refresh();
         }}
         onOverride={async (g) => {
-          await overrideGoal(g);
+          await overrideGoal(g, date);
           await refresh();
         }}
       />
@@ -371,36 +382,53 @@ function EntryRow({
   );
 }
 
+interface ManualItem {
+  name: string;
+  kcal: string;
+  proteinG: string;
+  carbsG: string;
+  fatG: string;
+  grams: string;
+  quantity: string;
+  unit: string;
+}
+
+const blankItem = (): ManualItem => ({
+  name: "", kcal: "", proteinG: "", carbsG: "", fatG: "", grams: "", quantity: "", unit: "",
+});
+
 function ManualEntryForm({ date, onSaved }: { date: string; onSaved: () => Promise<void> }) {
-  const [name, setName] = useState("");
-  const [kcal, setKcal] = useState("");
-  const [proteinG, setProteinG] = useState("");
-  const [carbsG, setCarbsG] = useState("");
-  const [fatG, setFatG] = useState("");
-  const [grams, setGrams] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [unit, setUnit] = useState("");
+  const [items, setItems] = useState<ManualItem[]>([blankItem()]);
   const [error, setError] = useState<string | null>(null);
+
+  function setItem(i: number, patch: Partial<ManualItem>) {
+    setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!name.trim() || !(Number(kcal) >= 0)) {
-      setError("Name and calories are required.");
+    const filled = items.filter((it) => it.name.trim() || it.kcal);
+    if (filled.length === 0 || filled.some((it) => !it.name.trim() || !(Number(it.kcal) >= 0))) {
+      setError("Each item needs a name and calories.");
       return;
     }
-    await addManualEntry({
+    const inputs = filled.map((it) => ({
       localDate: date,
-      name: name.trim(),
-      kcal: Number(kcal),
-      proteinG: Number(proteinG || 0),
-      carbsG: Number(carbsG || 0),
-      fatG: Number(fatG || 0),
-      grams: grams ? Number(grams) : null,
-      quantity: quantity ? Number(quantity) : null,
-      unit: unit || null,
-    });
-    setName(""); setKcal(""); setProteinG(""); setCarbsG(""); setFatG(""); setGrams(""); setQuantity(""); setUnit("");
+      name: it.name.trim(),
+      kcal: Number(it.kcal),
+      proteinG: Number(it.proteinG || 0),
+      carbsG: Number(it.carbsG || 0),
+      fatG: Number(it.fatG || 0),
+      grams: it.grams ? Number(it.grams) : null,
+      quantity: it.quantity ? Number(it.quantity) : null,
+      unit: it.unit || null,
+      groupId: null,
+    }));
+    // >1 item in one submission creates a grouped card (AC-17).
+    if (inputs.length > 1) await addManualEntries(inputs);
+    else await addManualEntry(inputs[0]);
+    setItems([blankItem()]);
     await onSaved();
   }
 
@@ -414,18 +442,36 @@ function ManualEntryForm({ date, onSaved }: { date: string; onSaved: () => Promi
   return (
     <section id="manual-entry" className="card" style={{ padding: 16, marginTop: 16 }}>
       <h2 style={{ marginTop: 0, fontSize: 17 }}>Manual entry</h2>
-      <p className="muted" style={{ fontSize: 13 }} suppressHydrationWarning>Saves to {date}. Grams XOR quantity+unit.</p>
+      <p className="muted" style={{ fontSize: 13 }} suppressHydrationWarning>
+        Saves to {date}. Grams XOR quantity+unit. Add another item to log a
+        multi-item submission as one grouped card.
+      </p>
       <form onSubmit={submit} style={{ display: "grid", gap: 10 }}>
-        {field("Name", <input value={name} onChange={(e) => setName(e.target.value)} required />)}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          {field("Calories (kcal)", <input type="number" step="any" min="0" value={kcal} onChange={(e) => setKcal(e.target.value)} required />)}
-          {field("Protein (g)", <input type="number" step="any" min="0" value={proteinG} onChange={(e) => setProteinG(e.target.value)} />)}
-          {field("Carbs (g)", <input type="number" step="any" min="0" value={carbsG} onChange={(e) => setCarbsG(e.target.value)} />)}
-          {field("Fat (g)", <input type="number" step="any" min="0" value={fatG} onChange={(e) => setFatG(e.target.value)} />)}
-          {field("Grams (optional)", <input type="number" step="any" min="0" value={grams} onChange={(e) => setGrams(e.target.value)} />)}
-          {field("Quantity (optional)", <input type="number" step="any" min="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} />)}
-          {field("Unit (e.g. egg)", <input value={unit} onChange={(e) => setUnit(e.target.value)} />)}
-        </div>
+        {items.map((it, i) => (
+          <div key={i} style={{ display: "grid", gap: 8, borderTop: i > 0 ? "1px solid var(--border)" : undefined, paddingTop: i > 0 ? 10 : 0 }}>
+            {field(
+              i === 0 ? "Name" : `Item ${i + 1} name`,
+              <input value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} required={i === 0} />
+            )}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {field(i === 0 ? "Calories (kcal)" : `Item ${i + 1} calories (kcal)`, <input type="number" step="any" min="0" value={it.kcal} onChange={(e) => setItem(i, { kcal: e.target.value })} required={i === 0} />)}
+              {field(i === 0 ? "Protein (g)" : `Item ${i + 1} protein (g)`, <input type="number" step="any" min="0" value={it.proteinG} onChange={(e) => setItem(i, { proteinG: e.target.value })} />)}
+              {field(i === 0 ? "Carbs (g)" : `Item ${i + 1} carbs (g)`, <input type="number" step="any" min="0" value={it.carbsG} onChange={(e) => setItem(i, { carbsG: e.target.value })} />)}
+              {field(i === 0 ? "Fat (g)" : `Item ${i + 1} fat (g)`, <input type="number" step="any" min="0" value={it.fatG} onChange={(e) => setItem(i, { fatG: e.target.value })} />)}
+              {field(i === 0 ? "Grams (optional)" : `Item ${i + 1} grams (optional)`, <input type="number" step="any" min="0" value={it.grams} onChange={(e) => setItem(i, { grams: e.target.value })} />)}
+              {i === 0 ? field("Quantity (optional)", <input type="number" step="any" min="0" value={it.quantity} onChange={(e) => setItem(i, { quantity: e.target.value })} />) : null}
+              {i === 0 ? field("Unit (e.g. egg)", <input value={it.unit} onChange={(e) => setItem(i, { unit: e.target.value })} />) : null}
+            </div>
+            {items.length > 1 ? (
+              <button type="button" onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== i))}>
+                Remove item {i + 1}
+              </button>
+            ) : null}
+          </div>
+        ))}
+        <button type="button" onClick={() => setItems((prev) => [...prev, blankItem()])}>
+          Add another item
+        </button>
         {error ? <p role="alert" style={{ color: "#cf222e" }}>{error}</p> : null}
         <button type="submit" style={{ padding: "12px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}>
           Add entry
@@ -434,6 +480,7 @@ function ManualEntryForm({ date, onSaved }: { date: string; onSaved: () => Promi
     </section>
   );
 }
+
 
 function TdeeCalculator({
   onSetGoal,
@@ -520,7 +567,7 @@ function TdeeCalculator({
           </div>
           <div>BMI {r1(result.bmi.value)} ({result.bmi.classification})</div>
           <div className="muted" style={{ fontSize: 13 }}>
-            Ideal weight — Hamwi {r1(result.idealWeightKg.hamwi)}kg · Devine {r1(result.idealWeightKg.devine)}kg · Robinson {r1(result.idealWeightKg.robinson)}kg · Miller {r1(result.idealWeightKg.miller)}kg · Max muscular potential ~{r1(result.maxMuscularPotentialKg)}kg
+            Ideal weight — Hamwi {r1(result.idealWeightKg.hamwi)}kg · Devine {r1(result.idealWeightKg.devine)}kg · Robinson {r1(result.idealWeightKg.robinson)}kg · Miller {r1(result.idealWeightKg.miller)}kg · Max muscular potential (Berkhan, weight at 5% body fat) {r1(result.maxMuscularPotentialKg)}kg
           </div>
           {(["maintenance", "cutting", "bulking"] as const).map((tab) => (
             <div key={tab} className="card" style={{ padding: 12 }}>
@@ -578,12 +625,6 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
   const [pwMsg, setPwMsg] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  function applyTheme(t: "system" | "light" | "dark") {
-    const root = document.documentElement;
-    if (t === "system") delete root.dataset.theme;
-    else root.dataset.theme = t;
-  }
-
   const sel = { width: "100%", padding: "8px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" };
 
   return (
@@ -612,12 +653,13 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
 
       <h3 style={{ fontSize: 15 }}>Theme</h3>
       <select
+        aria-label="Theme"
         style={sel}
         value={theme}
         onChange={async (e) => {
           const t = e.target.value as "system" | "light" | "dark";
           setTheme(t);
-          applyTheme(t);
+          applyThemeSetting(t);
           await saveTheme(t);
         }}
       >
