@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
-import { checkPasscode, createSession, SESSION_COOKIE } from "@/lib/auth";
-import { SESSION_TTL_MS } from "@/lib/session";
+import {
+  checkPasscode,
+  createSession,
+  SESSION_COOKIE,
+  sessionCookieOptions,
+} from "@/lib/auth";
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
@@ -12,12 +16,6 @@ export async function POST(request: Request) {
   }
   const { token } = createSession();
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: Math.floor(SESSION_TTL_MS / 1000),
-  });
+  res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
   return res;
 }

@@ -604,7 +604,7 @@ function TdeeCalculator({
         style={{ marginTop: 10 }}
         onClick={async () => {
           await onOverride({ kcal: Number(ovKcal), proteinG: Number(ovP), carbsG: Number(ovC), fatG: Number(ovF) });
-          setNotice("Manual override saved (applies as today's limit goal).");
+          setNotice("Manual override saved (applies as the viewed date's limit goal).");
         }}
       >
         Save override

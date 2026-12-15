@@ -8,6 +8,7 @@ import {
   revokeAllSessions,
   revokeSession,
   SESSION_COOKIE,
+  sessionCookieOptions,
   validateSession,
 } from "@/lib/auth";
 import {
@@ -30,9 +31,17 @@ import { scaleByGrams, scaleByQuantity } from "@/lib/scaling";
 
 async function requireSession(): Promise<void> {
   const cookieStore = await cookies();
-  if (!validateSession(cookieStore.get(SESSION_COOKIE)?.value)) {
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!token || !validateSession(token)) {
     redirect("/login");
   }
+  // Renewable on use (AC-2): validateSession extended the server-side
+  // expiry; re-issue the cookie with a fresh 180-day Max-Age so the
+  // browser does not drop it 180 days after login regardless of activity.
+  // Cookies can only be set in Server Actions/Route Handlers, not Server
+  // Components — every app open validates via getDay below, so this is
+  // where renewal happens.
+  cookieStore.set(SESSION_COOKIE, token, sessionCookieOptions());
 }
 
 export interface DayView {

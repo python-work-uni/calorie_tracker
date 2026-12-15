@@ -9,9 +9,29 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { getSettings, getStore } from "./store";
-import { hashToken, isSessionExpired, sessionExpiryMs } from "./session";
+import {
+  hashToken,
+  isSessionExpired,
+  SESSION_TTL_MS,
+  sessionExpiryMs,
+} from "./session";
 
 export const SESSION_COOKIE = "session";
+
+// Single source of truth for the session-cookie flags (AC-2). Login sets
+// the cookie with these options, and every validated use re-issues it (see
+// requireSession in app/actions.ts) so the browser's 180-day Max-Age
+// renews on use along with the server-side expiry extended by
+// validateSession below.
+export function sessionCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+  };
+}
 
 const DEV_FALLBACK_PASSCODE = "changeme";
 

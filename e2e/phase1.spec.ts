@@ -82,3 +82,35 @@ test("TDEE calculator computes BMR and can set a daily goal (AC-28, AC-30)", asy
   await page.getByRole("button", { name: "Set as my daily goal" }).first().click();
   await expect(page.getByText("Daily goal updated for the viewed date.")).toBeVisible();
 });
+
+test("session cookie is re-issued with fresh 180-day Max-Age on use (AC-2, verify-fix)", async ({ page }) => {
+  await signIn(page);
+  const sessionCookies: string[] = [];
+  page.on("response", (response) => {
+    void response.headersArray().then((headers) => {
+      for (const h of headers) {
+        if (h.name.toLowerCase() === "set-cookie" && h.value.startsWith("session=")) {
+          sessionCookies.push(h.value);
+        }
+      }
+    });
+  });
+  // Reload: the page itself is a Server Component (cannot set cookies);
+  // renewal must arrive via the getDay server action on app use.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        sessionCookies.some((c) => {
+          const v = c.toLowerCase();
+          return (
+            v.includes("max-age=15552000") &&
+            v.includes("httponly") &&
+            v.includes("samesite=lax")
+          );
+        }),
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+});
