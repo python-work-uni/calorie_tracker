@@ -48,6 +48,12 @@ Detailed in `TASKS.md` (the only phase detailed at this stage).
 - `npm run gate` and the Playwright suite pass; preview deployment loads the
   login gate over HTTPS.
 
+Phase 1 declared complete 2026-12-15 by user direction. The
+preview-deployment criterion is waived for Phase 1 and deferred with U1
+provisioning to Phase 5 (the login gate is verified against the local
+production build meanwhile); residual device/migration/manual validations
+are recorded per-task in `TASKS.md`.
+
 ### Validation
 
 - Automated: `npm run gate` (lint, typecheck, unit tests, production build)
