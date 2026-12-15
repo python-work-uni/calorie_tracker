@@ -15,6 +15,7 @@ import {
   applyManualOverride,
   createEntriesSubmission,
   createEntry,
+  getEntryById,
   getSettings,
   getStore,
   listEntries,
@@ -24,9 +25,11 @@ import {
   softDeleteEntry,
   updateEntry,
   updateSettings,
+  type AiSettings,
   type EntryInput,
   type FoodEntry,
 } from "@/lib/store";
+import { resolveAiConfig } from "@/lib/ai/config";
 import { scaleByGrams, scaleByQuantity } from "@/lib/scaling";
 
 async function requireSession(): Promise<void> {
@@ -49,6 +52,20 @@ export interface DayView {
   entries: FoodEntry[];
   target: { kcal: number; proteinG: number; carbsG: number; fatG: number; kind: "limit" | "surplus" };
   settings: ReturnType<typeof getSettings>;
+  // Non-secret effective provider/model summary (AC-3, P2-T5).
+  aiConfigSummary: ReturnType<typeof resolveAiConfig>;
+}
+
+export interface ConfirmedAiItem {
+  name: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  grams?: number | null;
+  quantity?: number | null;
+  unit?: string | null;
+  assumptionNote?: string | null;
 }
 
 export async function getDay(localDate: string): Promise<DayView> {
@@ -69,6 +86,7 @@ export async function getDay(localDate: string): Promise<DayView> {
       kind: resolved.kind,
     },
     settings,
+    aiConfigSummary: resolveAiConfig(process.env, settings.aiSettings),
   };
 }
 
@@ -91,6 +109,66 @@ export async function addManualEntry(input: {
 export async function addManualEntries(inputs: EntryInput[]): Promise<FoodEntry[]> {
   await requireSession();
   return createEntriesSubmission(inputs);
+}
+
+// The ONLY persisting path for AI estimates (AC-14): the /api/ai routes
+// never save; Preview & Confirm calls this. Multi-item saves are grouped
+// (AC-17) on the viewed/backdated date (AC-24) with assumption notes (AC-15).
+export async function confirmAiEntries(localDate: string, items: ConfirmedAiItem[]): Promise<FoodEntry[]> {
+  await requireSession();
+  const inputs: EntryInput[] = items.map((item) => ({
+    localDate,
+    name: item.name,
+    kcal: Number(item.kcal),
+    proteinG: Number(item.proteinG),
+    carbsG: Number(item.carbsG),
+    fatG: Number(item.fatG),
+    grams: item.grams ?? null,
+    quantity: item.quantity ?? null,
+    unit: item.unit ?? null,
+    groupId: null,
+    assumptionNote: item.assumptionNote ?? null,
+  }));
+  return createEntriesSubmission(inputs);
+}
+
+// Confirming an AI correction updates the entry in place, preserving id,
+// localDate, createdAt and groupId (AC-20).
+export async function confirmEntryCorrection(
+  entryId: string,
+  patch: ConfirmedAiItem,
+): Promise<FoodEntry | null> {
+  await requireSession();
+  if (!getEntryById(entryId)) return null;
+  const clean: Partial<
+    Pick<FoodEntry, "name" | "kcal" | "proteinG" | "carbsG" | "fatG" | "grams" | "quantity" | "unit" | "assumptionNote">
+  > = {};
+  if (patch.name !== undefined) clean.name = patch.name;
+  if (patch.kcal !== undefined) clean.kcal = Number(patch.kcal);
+  if (patch.proteinG !== undefined) clean.proteinG = Number(patch.proteinG);
+  if (patch.carbsG !== undefined) clean.carbsG = Number(patch.carbsG);
+  if (patch.fatG !== undefined) clean.fatG = Number(patch.fatG);
+  if (patch.grams !== undefined) clean.grams = patch.grams ?? null;
+  if (patch.quantity !== undefined) clean.quantity = patch.quantity ?? null;
+  if (patch.unit !== undefined) clean.unit = patch.unit ?? null;
+  if (patch.assumptionNote !== undefined) clean.assumptionNote = patch.assumptionNote ?? null;
+  return updateEntry(entryId, clean);
+}
+
+// Non-secret AI provider/model switcher persistence (P2-T5, AC-5/AC-3).
+export async function saveAiSettings(input: AiSettings): Promise<void> {
+  await requireSession();
+  const primaryProvider =
+    input.primaryProvider === "openrouter" || input.primaryProvider === "opencode_go"
+      ? input.primaryProvider
+      : null;
+  updateSettings({
+    aiSettings: {
+      primaryProvider,
+      opencodeGoModel: typeof input.opencodeGoModel === "string" ? input.opencodeGoModel : "",
+      openrouterModel: typeof input.openrouterModel === "string" ? input.openrouterModel : "",
+    },
+  });
 }
 
 export async function editEntry(

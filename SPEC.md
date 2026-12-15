@@ -156,6 +156,95 @@ remaining fog in `MAP.md` is carried into `/plan`.
     verifiable from the project manifest, lockfile, and deployment
     configuration.
 
+### Phase 2 acceptance criteria (refined 2026-12-15 at `/acceptance`)
+
+Global AC-1 to AC-35 above are unchanged. For Phase 2 (`P2-T1` to `P2-T8` in
+`TASKS.md`, U3 tolerances and U5 budgets approved 2026-12-15) they are refined
+to the following checkable criteria, encoded as red-by-design tests in
+`tests/phase2-*.test.mjs` and `e2e/phase2.spec.ts` (criterion-to-test mapping
+and contract details in `TASKS.md`, "Phase 2 acceptance tests"):
+
+1. **P2-AC-1 (AC-3, AC-5):** Provider resolution defaults to OpenCode Go
+   (`deepseek-v4.1-flash`, `https://opencode.ai/zen/go/v1`) primary and
+   OpenRouter (`deepseek/deepseek-v4.1-flash-1214`,
+   `https://openrouter.ai/api/v1`) fallback with a 15000 ms timeout; env
+   model/base-URL overrides apply and non-empty Settings primary/model
+   overrides win over env. No API-key value appears in any config result,
+   error, Settings DOM/summary, or client payload.
+2. **P2-AC-2 (AC-5, AC-34, U5):** The unified client makes exactly 1 call on
+   primary success; timeout, 5xx, malformed JSON, or a missing primary key
+   trigger exactly 1 fallback retry (2 calls total, fallback model/URL); both
+   failing rejects with `code: "AI_PROVIDER_FAILED"` and a plain-language
+   message mentioning no key. The 21st AI request within a minute for one
+   session is rejected with `code: "RATE_LIMITED"` before any provider call.
+3. **P2-AC-3 (AC-33, AC-34, U5):** `shouldSearchWeb` searches AU branded
+   supermarket products and takeaway chains (case-insensitive), skips basic
+   whole foods, and `forceWebSearch=true` always searches. Tavily runs at
+   `https://api.tavily.com/search` with max 5 results; Firecrawl runs at
+   `https://api.firecrawl.dev/v1/scrape` only when snippets lack
+   kcal/kJ + macros, for at most 1 URL, truncated to 4000 chars. Empty,
+   error, timeout, and missing-key searches return `noWebResult: true`
+   with `context: null`, never throw; skipped searches return
+   `status: "skipped"`, `noWebResult: false`, zero HTTP calls.
+4. **P2-AC-4 (AC-9, AC-16, AC-23):** Estimate and correction prompts state
+   Australia, metric kcal/protein/carbs/fat, the `kJ / 4.184` rule, the
+   active My Food Defaults (category and value in one clause), extraRules
+   verbatim, web context verbatim, and the user's text verbatim.
+   `parseExplicitValues` extracts `<n> kcal`, `<n>g P|protein`,
+   `<n>g C|carbs`, `<n>g F|fat` exactly (U3: 0% tolerance) and enforcement
+   overwrites the estimated item's fields with those exact values.
+5. **P2-AC-5 (AC-15, AC-20, AC-23, AC-34, U5):** Estimated payloads validate
+   only as 1..20 items with finite non-negative kcal/P/C/F, non-blank name
+   and assumptionNote, positive `grams` XOR `quantity`+`unit`; corrections
+   validate as exactly 1 item. The no-web-result clause is appended after
+   the original assumption note exactly once. `kjToKcal(418.4) = 100`.
+6. **P2-AC-6 (AC-2, AC-14, AC-34):** `POST /api/ai/estimate` and
+   `POST /api/ai/correct` (both `maxDuration = 60`) return 401 for missing,
+   bogus, or revoked sessions before any provider call; text/correction over
+   1000 chars returns 400 `VALIDATION_ERROR`; a missing correction entry
+   returns 404 `ENTRY_NOT_FOUND`; terminal provider failure returns 502
+   `AI_PROVIDER_FAILED` with `{ error, code, partialManual }`. Neither route
+   saves or mutates any entry; only Confirm does.
+7. **P2-AC-7 (AC-8, AC-9, AC-14, AC-15, AC-17, AC-24, AC-33, AC-34):** The
+   thumb-zone bar offers the meal-description textbox, Force web search
+   toggle (sent to the API), and Estimate; Preview & Confirm shows editable
+   items, assumption notes, combined subtotal, search-status badge, and
+   fallback notice; Cancel saves nothing; Confirm saves grouped (multi-item)
+   or single rows with assumption notes on the viewed/backdated date;
+   failure preserves text/toggle and offers Retry (success on retry) and
+   Enter manually (prefills Manual Entry, saves nothing).
+8. **P2-AC-8 (AC-14, AC-15, AC-20, AC-34):** "Correct with AI" posts
+   `{ entryId, correctionText, forceWebSearch }`, previews the corrected
+   item with its kcal delta and refreshed assumption note, Cancel preserves
+   the original, and Confirm updates the entry in place (same entry, viewed
+   via the refreshed day list/group subtotal). Correction failure preserves
+   the correction text with a working Retry.
+9. **P2-AC-9 (AC-2, AC-3, AC-5, AC-16):** Settings exposes the AI
+   provider/model switcher and My Food Defaults; both persist across reload;
+   the effective model IDs are displayed as text; `AppSettings.aiSettings`
+   holds only `{ primaryProvider, opencodeGoModel, openrouterModel }`;
+   `0002_phase2_up.sql` adds `ai_settings jsonb` to `public.settings` and
+   the down migration drops it (live SQL execution deferred to U1, see
+   `TASKS.md` manual validation).
+10. **P2-AC-10 (AC-3, AC-9, AC-15, AC-16, AC-33, U3):** The golden-set
+    fixture holds 8-10 cases (explicit/branded/generic/correction, U3
+    tolerance profiles, a Woolworths/Coles/Aldi case, a takeaway-chain case,
+    an explicit-kcal case, a gram-less case); `scripts/eval-phase2-golden.mjs`
+    exists, is wired to `npm run eval:golden`, and contains no secrets.
+    Live grading against U3 tolerances is manual validation gated on U1 keys.
+
+Ambiguities in `TASKS.md` P2-T1 to P2-T8 resolved by stated assumption for
+`/acceptance` (detail in `TASKS.md`; amend both files together if
+`/implement` or `/verify` disagrees): module/function signatures in
+`src/lib/ai/*` and `src/lib/search/*`; Settings-over-env precedence with
+empty-string models meaning unset; request/response field names, error
+codes, and HTTP statuses for the AI routes; enumerated `searchStatus`
+values; exact accessible labels/buttons for the new UI; and the e2e mocking
+strategy (injected `fetchImpl` in unit tests, `page.route` browser-boundary
+mocks plus real confirmed Server Actions in e2e, real route-contract tests
+against the dev server with zero provider keys) in place of a server-side
+test-mock backdoor.
+
 ## In scope
 
 - Installable mobile-first PWA on the S26 Plus home screen; Firefox Android

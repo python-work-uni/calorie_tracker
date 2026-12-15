@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "test:e2e": "playwright test",
-    "gate": "npm run lint && npm run typecheck && npm test && npm run build"
+    "gate": "npm run lint && npm run typecheck && npm test && npm run build",
+    "eval:golden": "node scripts/eval-phase2-golden.mjs"
   },
   "dependencies": {
     "next": "^16.5.1",

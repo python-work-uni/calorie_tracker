@@ -41,6 +41,15 @@ body {
   margin: 0;
 }
 
+/* Let form controls shrink inside 1fr grid columns on narrow screens:
+   without this, an input's min-content width forces two-column form
+   grids wider than a 412px viewport (horizontal page scroll, MV-1). */
+input,
+select,
+textarea {
+  min-width: 0;
+}
+
 .card {
   background: var(--card);
   border: 1px solid var(--border);

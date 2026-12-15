@@ -7,16 +7,20 @@ import {
   addManualEntry,
   applyGoal,
   changePasscode,
+  confirmAiEntries,
+  confirmEntryCorrection,
   deleteEntry,
   editEntry,
   getDay,
   logout,
   overrideGoal,
+  saveAiSettings,
   saveFoodDefaults,
   saveTheme,
   scaleEntryByGrams,
   scaleEntryByMultiplier,
   undoDeleteEntry,
+  type ConfirmedAiItem,
   type DayView,
 } from "./actions";
 import { calorieColour } from "@/lib/colour";
@@ -44,12 +48,90 @@ function applyThemeSetting(t: "system" | "light" | "dark") {
   else root.dataset.theme = t;
 }
 
+interface PreviewItem {
+  name: string;
+  kcal: string;
+  proteinG: string;
+  carbsG: string;
+  fatG: string;
+  grams: string;
+  quantity: string;
+  unit: string;
+  assumptionNote: string;
+}
+
+interface PreviewState {
+  mode: "estimate" | "correction";
+  items: PreviewItem[];
+  searchStatus: string;
+  providerUsed?: string;
+  fallbackUsed: boolean;
+  originalEntryId?: string;
+  originalKcal?: number;
+}
+
+interface AiErrorState {
+  message: string;
+  partialManual: Record<string, unknown> | null;
+}
+
+function toPreviewItem(item: Record<string, unknown>): PreviewItem {
+  const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+  return {
+    name: str(item.name),
+    kcal: str(item.kcal),
+    proteinG: str(item.proteinG),
+    carbsG: str(item.carbsG),
+    fatG: str(item.fatG),
+    grams: str(item.grams),
+    quantity: str(item.quantity),
+    unit: str(item.unit),
+    assumptionNote: str(item.assumptionNote),
+  };
+}
+
+function fromPreviewItem(item: PreviewItem): ConfirmedAiItem {
+  const grams = item.grams ? Number(item.grams) : null;
+  return {
+    name: item.name.trim(),
+    kcal: Number(item.kcal || 0),
+    proteinG: Number(item.proteinG || 0),
+    carbsG: Number(item.carbsG || 0),
+    fatG: Number(item.fatG || 0),
+    grams,
+    quantity: grams ? null : item.quantity ? Number(item.quantity) : null,
+    unit: grams ? null : item.unit.trim() ? item.unit.trim() : null,
+    assumptionNote: item.assumptionNote || null,
+  };
+}
+
+function searchBadgeText(searchStatus: string): string {
+  if (searchStatus === "web-backed") return "web-backed";
+  if (searchStatus === "no-web-result") return "No web result found";
+  if (searchStatus === "ai-only") return "AI-only";
+  return searchStatus;
+}
+
 export default function Dashboard() {
   const [date, setDate] = useState<string>(() => todayKey());
   const [day, setDay] = useState<DayView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [undoId, setUndoId] = useState<string | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Phase 2 AI text logging / correction state (P2-T6, P2-T7).
+  const [mealText, setMealText] = useState("");
+  const [forceWebSearch, setForceWebSearch] = useState(false);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [estimateError, setEstimateError] = useState<AiErrorState | null>(null);
+  const [correctingEntry, setCorrectingEntry] = useState<DayView["entries"][number] | null>(null);
+  const [correctionText, setCorrectionText] = useState("");
+  const [correctionForce, setCorrectionForce] = useState(false);
+  const [correctionError, setCorrectionError] = useState<AiErrorState | null>(null);
+  const [manualPrefill, setManualPrefill] = useState<{
+    nonce: number;
+    values: Record<string, unknown>;
+  } | null>(null);
 
   const load = useCallback(async (d: string) => {
     try {
@@ -111,6 +193,150 @@ export default function Dashboard() {
     await refresh();
   }
 
+  async function callEstimate() {
+    setEstimateError(null);
+    try {
+      const res = await fetch("/api/ai/estimate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: mealText, forceWebSearch }),
+      });
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok || !data || !Array.isArray(data.items)) {
+        setEstimateError({
+          message:
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "The AI provider could not estimate that meal right now. Your text has been kept — please retry, or enter it manually.",
+          partialManual:
+            data?.partialManual && typeof data.partialManual === "object"
+              ? (data.partialManual as Record<string, unknown>)
+              : null,
+        });
+        return;
+      }
+      setPreview({
+        mode: "estimate",
+        items: (data.items as Array<Record<string, unknown>>).map(toPreviewItem),
+        searchStatus: typeof data.searchStatus === "string" ? data.searchStatus : "ai-only",
+        providerUsed: typeof data.providerUsed === "string" ? data.providerUsed : undefined,
+        fallbackUsed: data.fallbackUsed === true,
+      });
+    } catch {
+      setEstimateError({
+        message:
+          "Could not reach the AI provider. Your text has been kept — please retry, or enter it manually.",
+        partialManual: null,
+      });
+    }
+  }
+
+  async function callCorrect() {
+    if (!correctingEntry) return;
+    const entry = correctingEntry;
+    setCorrectionError(null);
+    try {
+      const res = await fetch("/api/ai/correct", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          entryId: entry.id,
+          correctionText,
+          forceWebSearch: correctionForce,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      const item = data?.item as Record<string, unknown> | undefined;
+      if (!res.ok || !data || !item) {
+        setCorrectionError({
+          message:
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "The AI provider could not correct that entry right now. Your correction has been kept — please retry.",
+          partialManual:
+            data?.partialManual && typeof data.partialManual === "object"
+              ? (data.partialManual as Record<string, unknown>)
+              : null,
+        });
+        return;
+      }
+      setPreview({
+        mode: "correction",
+        items: [toPreviewItem(item)],
+        searchStatus: typeof data.searchStatus === "string" ? data.searchStatus : "ai-only",
+        providerUsed: typeof data.providerUsed === "string" ? data.providerUsed : undefined,
+        fallbackUsed: data.fallbackUsed === true,
+        originalEntryId: entry.id,
+        originalKcal: entry.kcal,
+      });
+      setCorrectingEntry(null);
+    } catch {
+      setCorrectionError({
+        message:
+          "Could not reach the AI provider. Your correction has been kept — please retry.",
+        partialManual: null,
+      });
+    }
+  }
+
+  function startCorrection(entry: DayView["entries"][number]) {
+    setCorrectingEntry(entry);
+    setCorrectionText("");
+    setCorrectionForce(false);
+    setCorrectionError(null);
+    setPreview(null);
+  }
+
+  function enterManually() {
+    setManualPrefill({
+      nonce: Date.now(),
+      values: estimateError?.partialManual ?? {},
+    });
+    document.getElementById("manual-entry")?.scrollIntoView({ behavior: "smooth" });
+  }
+
+  function updatePreviewItem(index: number, patch: Partial<PreviewItem>) {
+    setPreview((prev) =>
+      prev
+        ? { ...prev, items: prev.items.map((it, i) => (i === index ? { ...it, ...patch } : it)) }
+        : prev,
+    );
+  }
+
+  function removePreviewItem(index: number) {
+    setPreview((prev) => {
+      if (!prev) return prev;
+      const items = prev.items.filter((_, i) => i !== index);
+      return items.length > 0 ? { ...prev, items } : null;
+    });
+  }
+
+  async function confirmPreview() {
+    if (!preview) return;
+    const items = preview.items
+      .filter((it) => it.name.trim())
+      .map(fromPreviewItem);
+    if (items.length === 0) {
+      setError("Preview needs at least one named item before saving.");
+      return;
+    }
+    try {
+      if (preview.mode === "estimate") {
+        await confirmAiEntries(date, items);
+      } else if (preview.originalEntryId) {
+        await confirmEntryCorrection(preview.originalEntryId, items[0]);
+      }
+    } catch {
+      setError("Could not save the confirmed item. Nothing was changed — please try again.");
+      return;
+    }
+    setPreview(null);
+    setMealText("");
+    setCorrectionText("");
+    setCorrectingEntry(null);
+    await refresh();
+  }
+
   if (!day) {
     return <main style={{ padding: 16 }}>{error ?? "Loading…"}</main>;
   }
@@ -138,7 +364,7 @@ export default function Dashboard() {
   }
 
   return (
-    <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 120px" }}>
+    <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 200px" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ fontSize: 20, margin: 0 }}>Calorie Tracker</h1>
         <form action={logout}>
@@ -178,6 +404,28 @@ export default function Dashboard() {
         </div>
       </section>
 
+      {/* AI failure banner (AC-34): input/toggle preserved, Retry/manual options */}
+      {estimateError ? (
+        <section className="card" style={{ padding: 16, marginTop: 16 }}>
+          <p role="alert" style={{ color: "#cf222e", marginTop: 0 }}>{estimateError.message}</p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" onClick={() => void callEstimate()}>Retry</button>
+            <button type="button" onClick={enterManually}>Enter manually</button>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Preview & Confirm (AC-14): nothing is saved until Confirm */}
+      {preview ? (
+        <PreviewConfirmPanel
+          preview={preview}
+          onChangeItem={updatePreviewItem}
+          onRemoveItem={removePreviewItem}
+          onCancel={() => { setPreview(null); setCorrectingEntry(null); }}
+          onConfirm={() => void confirmPreview()}
+        />
+      ) : null}
+
       {/* Day list (AC-17) */}
       <section style={{ marginTop: 16, display: "grid", gap: 10 }} aria-label="Entries for the day">
         {rows.length === 0 ? (
@@ -190,6 +438,7 @@ export default function Dashboard() {
               entry={row.entry}
               onChanged={refresh}
               onDelete={() => void onDelete(row.entry.id)}
+              onCorrect={() => startCorrection(row.entry)}
             />
           ) : (
             <div key={row.groupId} className="card" style={{ padding: 12 }}>
@@ -202,7 +451,7 @@ export default function Dashboard() {
                 {r1(row.entries.reduce((s, e) => s + e.fatG, 0))}g
               </div>
               {row.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} onChanged={refresh} onDelete={() => void onDelete(e.id)} nested />
+                <EntryRow key={e.id} entry={e} onChanged={refresh} onDelete={() => void onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
               ))}
             </div>
           )
@@ -216,7 +465,57 @@ export default function Dashboard() {
         </div>
       ) : null}
 
-      <ManualEntryForm date={date} onSaved={refresh} />
+      {/* Natural-language correction prompt (AC-20, P2-T7) */}
+      {correctingEntry ? (
+        <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Correct entry with AI">
+          <h2 style={{ marginTop: 0, fontSize: 17 }}>Correct with AI</h2>
+          <p className="muted" style={{ fontSize: 13 }}>
+            Correcting: {correctingEntry.name} ({r0(correctingEntry.kcal)} kcal)
+          </p>
+          <div style={{ display: "grid", gap: 8 }}>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              Correction instruction
+              <textarea
+                rows={2}
+                value={correctionText}
+                onChange={(e) => setCorrectionText(e.target.value)}
+              />
+            </label>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 14 }}>
+              <input
+                type="checkbox"
+                checked={correctionForce}
+                onChange={(e) => setCorrectionForce(e.target.checked)}
+              />{" "}
+              Force web search
+            </label>
+            {correctionError ? (
+              <>
+                <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{correctionError.message}</p>
+                <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                  Your correction text is kept above. Retry, or use Edit on the entry to change it manually.
+                </p>
+              </>
+            ) : null}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" onClick={() => void callCorrect()}>Correct</button>
+              {correctionError ? (
+                <button type="button" onClick={() => void callCorrect()}>Retry</button>
+              ) : null}
+              <button type="button" onClick={() => { setCorrectingEntry(null); setCorrectionError(null); }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      <ManualEntryForm
+        key={manualPrefill ? manualPrefill.nonce : "manual-base"}
+        date={date}
+        onSaved={refresh}
+        prefill={manualPrefill}
+      />
       <TdeeCalculator
         onSetGoal={async (goal) => {
           await applyGoal(date, goal);
@@ -229,25 +528,161 @@ export default function Dashboard() {
       />
       <SettingsPanel day={day} onSaved={refresh} />
 
-      {/* Bottom thumb-zone input bar (AC-8 shell; photo/barcode/voice/search arrive in Phases 2-3) */}
+      {/* Bottom thumb-zone input bar (AC-8): text composer + Force web
+          search toggle; Photo/Barcode/Voice remain labelled for Phase 3 */}
       <div
         style={{
           position: "fixed", left: 0, right: 0, bottom: 0, padding: "10px 12px calc(10px + env(safe-area-inset-bottom))",
-          background: "var(--bg)", borderTop: "1px solid var(--border)", display: "flex", gap: 8, justifyContent: "space-around", zIndex: 10,
+          background: "var(--bg)", borderTop: "1px solid var(--border)", display: "grid", gap: 8, zIndex: 10,
         }}
       >
-        <a href="#manual-entry" style={{ padding: "10px 16px", borderRadius: 999, background: "#2da44e", color: "#fff", textDecoration: "none", fontWeight: 600 }}>
-          Manual
-        </a>
-        <button disabled title="Text AI logging arrives in Phase 2">Text</button>
-        <button disabled title="Photo logging arrives in Phase 3">Photo</button>
-        <button disabled title="Barcode scanning arrives in Phase 3">Barcode</button>
-        <button disabled title="Voice input arrives in Phase 3">Voice</button>
-        <label title="Force web search arrives in Phase 2" style={{ opacity: 0.5 }}>
-          <input type="checkbox" disabled /> Search
-        </label>
+        <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
+          <label style={{ flex: 1, display: "grid", gap: 4, fontSize: 13 }}>
+            Meal description
+            <textarea
+              rows={2}
+              value={mealText}
+              onChange={(e) => setMealText(e.target.value)}
+              placeholder="e.g. 200g chicken breast and a bowl of white rice"
+              style={{ width: "100%", boxSizing: "border-box" }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void callEstimate()}
+            style={{ padding: "12px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+          >
+            Estimate
+          </button>
+        </div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "space-around", alignItems: "center", flexWrap: "wrap" }}>
+          <a href="#manual-entry" style={{ padding: "10px 16px", borderRadius: 999, background: "#2da44e", color: "#fff", textDecoration: "none", fontWeight: 600 }}>
+            Manual
+          </a>
+          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input
+              type="checkbox"
+              checked={forceWebSearch}
+              onChange={(e) => setForceWebSearch(e.target.checked)}
+            />{" "}
+            Force web search
+          </label>
+          <button disabled title="Photo logging arrives in Phase 3">Photo</button>
+          <button disabled title="Barcode scanning arrives in Phase 3">Barcode</button>
+          <button disabled title="Voice input arrives in Phase 3">Voice</button>
+        </div>
       </div>
     </main>
+  );
+}
+
+function PreviewConfirmPanel({
+  preview,
+  onChangeItem,
+  onRemoveItem,
+  onCancel,
+  onConfirm,
+}: {
+  preview: PreviewState;
+  onChangeItem: (index: number, patch: Partial<PreviewItem>) => void;
+  onRemoveItem: (index: number) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const totals = preview.items.reduce(
+    (acc, it) => ({
+      kcal: acc.kcal + Number(it.kcal || 0),
+      proteinG: acc.proteinG + Number(it.proteinG || 0),
+      carbsG: acc.carbsG + Number(it.carbsG || 0),
+      fatG: acc.fatG + Number(it.fatG || 0),
+    }),
+    { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+  );
+  const field = (label: string, el: React.ReactNode) => (
+    <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+      {label}
+      {el}
+    </label>
+  );
+
+  return (
+    <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Preview and confirm AI estimate">
+      <h2 style={{ marginTop: 0, fontSize: 17 }}>Preview &amp; Confirm</h2>
+      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+        Search: {searchBadgeText(preview.searchStatus)}
+        {preview.providerUsed ? ` · provider: ${preview.providerUsed}` : ""}
+      </p>
+      {preview.fallbackUsed ? (
+        <p>Fallback provider used for this estimate.</p>
+      ) : null}
+      {preview.mode === "correction" && preview.originalKcal !== undefined ? (
+        <p>
+          kcal change: {r0(Math.abs(totals.kcal - preview.originalKcal))} kcal ({r0(preview.originalKcal)} →{" "}
+          {r0(totals.kcal)})
+        </p>
+      ) : null}
+      <div style={{ display: "grid", gap: 12 }}>
+        {preview.items.map((item, i) => (
+          <div key={i} style={{ display: "grid", gap: 8, borderTop: i > 0 ? "1px solid var(--border)" : undefined, paddingTop: i > 0 ? 10 : 0 }}>
+            {item.assumptionNote ? (
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>{item.assumptionNote}</p>
+            ) : null}
+            {field(
+              `Preview item ${i + 1} name`,
+              <input value={item.name} onChange={(e) => onChangeItem(i, { name: e.target.value })} />,
+            )}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {field(
+                `Preview item ${i + 1} calories (kcal)`,
+                <input type="number" step="any" min="0" value={item.kcal} onChange={(e) => onChangeItem(i, { kcal: e.target.value })} />,
+              )}
+              {field(
+                `Preview item ${i + 1} protein (g)`,
+                <input type="number" step="any" min="0" value={item.proteinG} onChange={(e) => onChangeItem(i, { proteinG: e.target.value })} />,
+              )}
+              {field(
+                `Preview item ${i + 1} carbs (g)`,
+                <input type="number" step="any" min="0" value={item.carbsG} onChange={(e) => onChangeItem(i, { carbsG: e.target.value })} />,
+              )}
+              {field(
+                `Preview item ${i + 1} fat (g)`,
+                <input type="number" step="any" min="0" value={item.fatG} onChange={(e) => onChangeItem(i, { fatG: e.target.value })} />,
+              )}
+              {field(
+                `Preview item ${i + 1} grams (optional)`,
+                <input type="number" step="any" min="0" value={item.grams} onChange={(e) => onChangeItem(i, { grams: e.target.value })} />,
+              )}
+              {field(
+                `Preview item ${i + 1} quantity (optional)`,
+                <input type="number" step="any" min="0" value={item.quantity} onChange={(e) => onChangeItem(i, { quantity: e.target.value })} />,
+              )}
+              {field(
+                `Preview item ${i + 1} unit (optional)`,
+                <input value={item.unit} onChange={(e) => onChangeItem(i, { unit: e.target.value })} />,
+              )}
+            </div>
+            <button type="button" onClick={() => onRemoveItem(i)}>
+              Remove item {i + 1}
+            </button>
+          </div>
+        ))}
+      </div>
+      {preview.items.length > 1 ? (
+        <p style={{ fontWeight: 600 }}>
+          Subtotal: {r0(totals.kcal)} kcal · P {r1(totals.proteinG)}g · C {r1(totals.carbsG)}g · F {r1(totals.fatG)}g
+        </p>
+      ) : null}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+        <button type="button" onClick={onCancel}>Cancel</button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          style={{ padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+        >
+          Confirm &amp; Save
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -272,11 +707,13 @@ function EntryRow({
   entry,
   onChanged,
   onDelete,
+  onCorrect,
   nested,
 }: {
   entry: Entry;
   onChanged: () => Promise<void>;
   onDelete: () => void;
+  onCorrect?: () => void;
   nested?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
@@ -335,6 +772,9 @@ function EntryRow({
       ) : (
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button onClick={() => setEditing(true)}>Edit</button>
+          {onCorrect ? (
+            <button type="button" onClick={onCorrect}>Correct with AI</button>
+          ) : null}
           {entry.grams ? (
             <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
               <input
@@ -397,8 +837,36 @@ const blankItem = (): ManualItem => ({
   name: "", kcal: "", proteinG: "", carbsG: "", fatG: "", grams: "", quantity: "", unit: "",
 });
 
-function ManualEntryForm({ date, onSaved }: { date: string; onSaved: () => Promise<void> }) {
-  const [items, setItems] = useState<ManualItem[]>([blankItem()]);
+function ManualEntryForm({
+  date,
+  onSaved,
+  prefill,
+}: {
+  date: string;
+  onSaved: () => Promise<void>;
+  prefill?: { nonce: number; values: Record<string, unknown> } | null;
+}) {
+  // "Enter manually" after an AI failure prefills (never saves) the form
+  // with any partial values carried by the error response (AC-34). The
+  // parent remounts this form (key = prefill nonce) so initial state picks
+  // the prefill up without an effect.
+  const initialItem = (): ManualItem => {
+    if (!prefill) return blankItem();
+    const v = prefill.values;
+    const str = (value: unknown) =>
+      value === null || value === undefined ? "" : String(value);
+    return {
+      name: typeof v.name === "string" ? v.name : "",
+      kcal: str(v.kcal),
+      proteinG: str(v.proteinG),
+      carbsG: str(v.carbsG),
+      fatG: str(v.fatG),
+      grams: str(v.grams),
+      quantity: str(v.quantity),
+      unit: typeof v.unit === "string" ? v.unit : "",
+    };
+  };
+  const [items, setItems] = useState<ManualItem[]>(() => [initialItem()]);
   const [error, setError] = useState<string | null>(null);
 
   function setItem(i: number, patch: Partial<ManualItem>) {
@@ -625,6 +1093,19 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
   const [pwMsg, setPwMsg] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
+  const aiSettings = day.settings.aiSettings ?? {
+    primaryProvider: null,
+    opencodeGoModel: "",
+    openrouterModel: "",
+  };
+  const [aiProvider, setAiProvider] = useState<"opencode_go" | "openrouter">(
+    aiSettings.primaryProvider === "openrouter" ? "openrouter" : "opencode_go",
+  );
+  const [opencodeGoModel, setOpencodeGoModel] = useState(aiSettings.opencodeGoModel);
+  const [openrouterModel, setOpenrouterModel] = useState(aiSettings.openrouterModel);
+  const [aiSavedMsg, setAiSavedMsg] = useState<string | null>(null);
+  const aiSummary = day.aiConfigSummary;
+
   const sel = { width: "100%", padding: "8px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" };
 
   return (
@@ -632,7 +1113,9 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
       <h2 style={{ marginTop: 0, fontSize: 17 }}>Settings</h2>
 
       <h3 style={{ fontSize: 15 }}>My Food Defaults</h3>
-      <p className="muted" style={{ fontSize: 13 }}>Region: Australia. Used by AI estimation from Phase 2.</p>
+      <p className="muted" style={{ fontSize: 13 }}>
+        Region: Australia. Actively used by AI estimation and correction prompts in Phase 2.
+      </p>
       <div style={{ display: "grid", gap: 8 }}>
         <label>Meat &amp; vegetables measured
           <select style={sel} value={meatVeg} onChange={(e) => setMeatVeg(e.target.value as "raw" | "cooked")}>
@@ -649,6 +1132,55 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
         <label>Extra personal rules
           <textarea style={sel} rows={3} value={extra} onChange={(e) => setExtra(e.target.value)} />
         </label>
+      </div>
+
+      <h3 style={{ fontSize: 15 }}>AI provider</h3>
+      <p className="muted" style={{ fontSize: 13 }}>
+        Choose the primary AI provider and optional model overrides. API keys stay
+        server-side in environment variables and are never shown here.
+      </p>
+      <div style={{ display: "grid", gap: 8 }}>
+        <label>
+          Primary AI provider
+          <select
+            style={sel}
+            value={aiProvider}
+            onChange={(e) => setAiProvider(e.target.value as "opencode_go" | "openrouter")}
+          >
+            <option value="opencode_go">OpenCode Go (primary)</option>
+            <option value="openrouter">OpenRouter (primary)</option>
+          </select>
+        </label>
+        <label>
+          OpenCode Go model
+          <input style={sel} value={opencodeGoModel} onChange={(e) => setOpencodeGoModel(e.target.value)} />
+        </label>
+        <label>
+          OpenRouter model
+          <input style={sel} value={openrouterModel} onChange={(e) => setOpenrouterModel(e.target.value)} />
+        </label>
+        {aiSummary ? (
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Effective AI models — primary: {aiSummary.primary.provider} ({aiSummary.primary.model}); fallback:{" "}
+            {aiSummary.fallback.provider} ({aiSummary.fallback.model})
+            {aiSummary.primary.configured ? " · primary configured" : " · primary not configured"}
+            {aiSummary.fallback.configured ? " · fallback configured" : " · fallback not configured"}.
+          </p>
+        ) : null}
+        <button
+          onClick={async () => {
+            await saveAiSettings({
+              primaryProvider: aiProvider,
+              opencodeGoModel,
+              openrouterModel,
+            });
+            setAiSavedMsg("AI settings saved.");
+            await onSaved();
+          }}
+        >
+          Save AI settings
+        </button>
+        {aiSavedMsg ? <p role="status">{aiSavedMsg}</p> : null}
       </div>
 
       <h3 style={{ fontSize: 15 }}>Theme</h3>
@@ -702,7 +1234,9 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
       {savedMsg ? <p role="status">{savedMsg}</p> : null}
 
       <p className="muted" style={{ fontSize: 12, marginTop: 16 }}>
-        AI models (server-configured): OpenCode Go deepseek-v4.1-flash primary, OpenRouter deepseek/deepseek-v4.1-flash-1214 fallback, transcription xiaomi/mimo-v2.6-flash. Switchable via environment variables; Settings switcher arrives in Phase 2.
+        AI provider keys are configured server-side via environment variables; the
+        switcher above stores only non-secret provider/model overrides. Voice
+        transcription arrives in Phase 3.
       </p>
     </section>
   );

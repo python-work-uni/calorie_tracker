@@ -1,0 +1,77 @@
+[
+  {
+    "id": "explicit-protein-bar",
+    "category": "explicit",
+    "toleranceProfile": "exact",
+    "text": "protein bar 210 kcal 20g P",
+    "reference": { "kcal": 210, "proteinG": 20 }
+  },
+  {
+    "id": "explicit-shake",
+    "category": "explicit",
+    "toleranceProfile": "exact",
+    "text": "shake 300kcal 25g protein 40g carbs 5g fat",
+    "reference": { "kcal": 300, "proteinG": 25, "carbsG": 40, "fatG": 5 }
+  },
+  {
+    "id": "branded-woolworths-bar",
+    "category": "branded",
+    "toleranceProfile": "branded",
+    "text": "Woolworths Macro protein bar 60g",
+    "reference": { "kcal": 210, "proteinG": 16, "carbsG": 18, "fatG": 7 }
+  },
+  {
+    "id": "branded-coles-ham",
+    "category": "branded",
+    "toleranceProfile": "branded",
+    "text": "Coles deli leg ham 200g",
+    "reference": { "kcal": 240, "proteinG": 36, "carbsG": 2, "fatG": 9 }
+  },
+  {
+    "id": "branded-guzman-burrito",
+    "category": "branded",
+    "toleranceProfile": "branded",
+    "text": "Guzman y Gomez chicken burrito",
+    "reference": { "kcal": 720, "proteinG": 42, "carbsG": 78, "fatG": 24 }
+  },
+  {
+    "id": "generic-chicken-rice",
+    "category": "generic",
+    "toleranceProfile": "generic",
+    "text": "200g chicken breast and a bowl of white rice",
+    "reference": { "kcal": 520, "proteinG": 56, "carbsG": 56, "fatG": 6 }
+  },
+  {
+    "id": "generic-eggs",
+    "category": "generic",
+    "toleranceProfile": "generic",
+    "text": "2 eggs",
+    "reference": { "kcal": 140, "proteinG": 12, "carbsG": 1, "fatG": 10 }
+  },
+  {
+    "id": "generic-broccoli-oil",
+    "category": "generic",
+    "toleranceProfile": "generic",
+    "text": "150g broccoli with 1 tablespoon olive oil",
+    "reference": { "kcal": 170, "proteinG": 4, "carbsG": 8, "fatG": 15 }
+  },
+  {
+    "id": "correction-chicken-rice",
+    "category": "correction",
+    "toleranceProfile": "generic",
+    "text": "chicken and white rice",
+    "correctionText": "actually it was 100g brown rice and half the oil",
+    "entry": {
+      "name": "chicken and white rice",
+      "kcal": 650,
+      "proteinG": 50,
+      "carbsG": 70,
+      "fatG": 12,
+      "grams": 350,
+      "quantity": null,
+      "unit": null,
+      "assumptionNote": "assumed raw chicken, cooked jasmine rice"
+    },
+    "reference": { "kcal": 480, "proteinG": 42, "carbsG": 55, "fatG": 8 }
+  }
+]

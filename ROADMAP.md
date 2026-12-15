@@ -32,7 +32,8 @@ scale, and delete food entries for any date.
   snapshots frozen for past days.
 - Settings: "My Food Defaults" storage/UI, theme toggle, passcode change.
 
-Detailed in `TASKS.md` (the only phase detailed at this stage).
+Completed and archived in `TASKS.md` (Phase 1 declared complete 2026-12-15;
+see exit criteria note below).
 
 ### Dependencies and risks
 
@@ -83,8 +84,11 @@ automatic/selective web search, and AI correction of existing entries.
   extraction, manual "Force web search" toggle wired up (AC-8, AC-33).
 - Natural-language correction re-prompt on an existing entry (AC-20).
 - Golden set of representative text meals validating tolerant accuracy
-  (tolerance values are Unresolved decision U3, set at this phase's
-  acceptance stage).
+  (tolerance values are Unresolved decision U3, proposed below and locked
+  at this phase's acceptance stage).
+
+Detailed in `TASKS.md` (`P2-T1`–`P2-T8`; plan approved 2026-12-15, ready
+for `/acceptance`).
 
 ### Dependencies and risks
 
@@ -260,20 +264,31 @@ Recorded rather than guessed; each blocks only its named phase task(s).
   limit goals, or at or over the snapshot goal for Bulking goals. A
   same-day goal change updates only that day's snapshot; completed past
   days never change. Streaks/dots recompute when past days are edited.
-- **U3 AI accuracy tolerances and golden sets (Phases 2-3):** approved with
-  this plan on 2026-12-15 —
+- **U3 AI accuracy tolerances and golden sets (Phases 2-3):** framework
+  approved with the Phase 1 plan on 2026-12-15 —
   label-photo printed fields must match the golden label exactly (kcal
   after kJ conversion, P/C/F per 100g); text-meal estimates must land
   within a per-item tolerance set at that phase's acceptance stage from the
   golden set's observed spread. No accuracy claim is made for the Q-016
-  default models until the golden sets pass.
+  default models until the golden sets pass. **Phase 2 targets approved
+  2026-12-15 (to be encoded in `/acceptance`):** exact match (0%) for
+  explicit user-supplied values (AC-9); ±10% kcal and ±15% macros (or ±2g
+  when <15g) for search-backed branded Australian items; ±15% kcal and
+  ±20% macros (or ±3g when <15g) for generic whole foods/meals against
+  AUSNUT reference values.
 - **U4 Barcode decoder library (Phase 3):** selection and Firefox Android
   camera performance (frame-rate, low light, damaged barcodes) are a spike
   task outcome, not a decision in this plan.
 - **U5 Usage guardrails and budgets (Phases 2-5):** photo size/count
-  limits, provider/search timeout budgets per input path, and any spend
-  caps for the authorized user remain unset; numeric budgets are set when
-  each phase is detailed, informed by golden-set/manual latency checks.
+  limits remain unset until Phase 3 is detailed. **Phase 2 numeric budgets
+  approved 2026-12-15:** Tavily search timeout 6s (max 5 results);
+  Firecrawl selective scrape timeout 8s (max 1 URL per request, only when
+  Tavily snippets lack complete nutrition figures, truncated to 4,000
+  chars); AI provider timeout 15s primary + 15s single fallback retry
+  (route `maxDuration = 60` on Vercel); max 1,000 chars per text/correction
+  prompt; max 20 items per AI response; in-app soft rate limit of 20 AI
+  requests/minute per session (monthly spend caps enforced at provider
+  dashboards).
 - **U6 PWA installability specifics (Phases 1 and 5):** manifest/display
   behaviour differences across Firefox Android, Chrome, and Brave are
   verified on device; Phase 1 ships the standard manifest and Phase 5

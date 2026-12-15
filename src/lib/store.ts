@@ -28,12 +28,20 @@ export interface FoodEntry {
   deletedAt: string | null;
 }
 
+export interface AiSettings {
+  // Non-secret provider/model overrides only (AC-3): never API keys.
+  primaryProvider: "opencode_go" | "openrouter" | null;
+  opencodeGoModel: string;
+  openrouterModel: string;
+}
+
 export interface AppSettings {
   foodDefaults: {
     meatVegDefault: "raw" | "cooked";
     riceDefault: "cooked" | "raw";
     extraRules: string;
   };
+  aiSettings: AiSettings;
   theme: "system" | "light" | "dark";
   goal: (Omit<TargetSnapshot, "date"> & { proteinG: number }) | null;
   manualGoal: { kcal: number; proteinG: number; carbsG: number; fatG: number } | null;
@@ -62,6 +70,11 @@ function defaultSettings(): AppSettings {
       meatVegDefault: "raw",
       riceDefault: "cooked",
       extraRules: "",
+    },
+    aiSettings: {
+      primaryProvider: null,
+      opencodeGoModel: "",
+      openrouterModel: "",
     },
     theme: "system",
     goal: {
@@ -189,9 +202,18 @@ export function resolveStoredTarget(localDate: string): TargetSnapshot {
   return materialiseSnapshot(localDate, currentTarget());
 }
 
+export function getEntryById(id: string): FoodEntry | null {
+  return getStore().entries.find((e) => e.id === id && !e.deletedAt) ?? null;
+}
+
 export function updateEntry(
   id: string,
-  patch: Partial<Pick<FoodEntry, "name" | "kcal" | "proteinG" | "carbsG" | "fatG" | "grams" | "quantity" | "unit">>
+  patch: Partial<
+    Pick<
+      FoodEntry,
+      "name" | "kcal" | "proteinG" | "carbsG" | "fatG" | "grams" | "quantity" | "unit" | "assumptionNote"
+    >
+  >
 ): FoodEntry | null {
   const entry = getStore().entries.find((e) => e.id === id);
   if (!entry) return null;
@@ -214,7 +236,13 @@ export function restoreEntry(id: string): boolean {
 }
 
 export function getSettings(): AppSettings {
-  return getStore().settings;
+  const settings = getStore().settings;
+  // Normalize settings created before Phase 2 (e.g. a warm dev process)
+  // so aiSettings is always present with unset defaults (P2-T5).
+  if (!settings.aiSettings) {
+    settings.aiSettings = { primaryProvider: null, opencodeGoModel: "", openrouterModel: "" };
+  }
+  return settings;
 }
 
 export function updateSettings(patch: Partial<AppSettings>): AppSettings {
