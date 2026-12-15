@@ -88,6 +88,8 @@ test("AC-2/P2-T4: unauthenticated AI routes return 401 (no cookie and bogus cook
     data: { text: "2 eggs", forceWebSearch: false },
   });
   expect(unauthenticated.status()).toBe(401);
+  const unauthenticatedBody = (await unauthenticated.json()) as { code?: unknown };
+  expect(unauthenticatedBody.code).toBe("UNAUTHORIZED");
 
   const bogus = await request.post("/api/ai/estimate", {
     data: { text: "2 eggs", forceWebSearch: false },
@@ -418,6 +420,12 @@ test("AC-3/AC-5/AC-16/P2-T5: Settings AI provider/model switcher and food defaul
   page,
 }) => {
   await signIn(page);
+  await page.getByLabel("Meat & vegetables measured").selectOption("cooked");
+  await page.getByLabel("Jasmine white rice measured").selectOption("raw");
+  await page.getByLabel("Extra personal rules").fill("no butter on toast");
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+
   await page.getByLabel("Primary AI provider").selectOption("openrouter");
   await page.getByLabel("OpenCode Go model").fill("settings-primary-model");
   await page.getByLabel("OpenRouter model").fill("settings-fallback-model");
@@ -426,12 +434,21 @@ test("AC-3/AC-5/AC-16/P2-T5: Settings AI provider/model switcher and food defaul
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
+  await expect(page.getByLabel("Meat & vegetables measured")).toHaveValue("cooked");
+  await expect(page.getByLabel("Jasmine white rice measured")).toHaveValue("raw");
+  await expect(page.getByLabel("Extra personal rules")).toHaveValue("no butter on toast");
   await expect(page.getByLabel("Primary AI provider")).toHaveValue("openrouter");
   await expect(page.getByLabel("OpenCode Go model")).toHaveValue("settings-primary-model");
   await expect(page.getByLabel("OpenRouter model")).toHaveValue("settings-fallback-model");
   await expect(page.getByText(/settings-fallback-model/)).toBeVisible();
   const bodyText = await page.locator("body").innerText();
   expect(bodyText).not.toMatch(/test-key-|sk-[A-Za-z0-9_-]{16,}/);
+
+  // Restore default food preferences so shared dev-server store stays clean.
+  await page.getByLabel("Meat & vegetables measured").selectOption("raw");
+  await page.getByLabel("Jasmine white rice measured").selectOption("cooked");
+  await page.getByLabel("Extra personal rules").fill("");
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
 });
 
 test("AC-14/AC-15/AC-20/P2-T7: Correct with AI previews the diff, Cancel preserves the entry, Confirm updates it in place", async ({
@@ -499,6 +516,17 @@ test("AC-14/AC-15/AC-20/P2-T7: Correct with AI previews the diff, Cancel preserv
   await expect(page.getByText(/480 kcal/)).toBeVisible();
   await expect(page.getByText("corrected: 100g brown rice and half the oil, per the user")).toBeVisible();
   await expect(page.getByText("correction demo meal", { exact: true })).toHaveCount(0);
+
+  // Inline scale input and inline Edit form must reflect the updated entry, not stale pre-correction state (AC-18).
+  const correctedCard = page
+    .locator("div.card")
+    .filter({ has: page.getByText("correction demo meal, brown rice", { exact: true }) });
+  await expect(correctedCard.getByLabel("New grams for correction demo meal, brown rice")).toHaveValue("280");
+  await correctedCard.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(correctedCard.getByLabel("Name", { exact: true })).toHaveValue("correction demo meal, brown rice");
+  await expect(correctedCard.getByLabel("Calories kcal", { exact: true })).toHaveValue("480");
+  await expect(correctedCard.getByLabel("Grams", { exact: true })).toHaveValue("280");
+  await correctedCard.getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
 test("AC-34/P2-T7: correction provider failure preserves the correction prompt and Retry then previews", async ({ page }) => {

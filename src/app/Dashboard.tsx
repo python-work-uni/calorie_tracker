@@ -717,12 +717,33 @@ function EntryRow({
   nested?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [grams, setGrams] = useState<string>(entry.grams ? String(entry.grams) : "");
+  const [gramsDraft, setGramsDraft] = useState<{ forGrams: number | null; value: string } | null>(null);
+  const [editGrams, setEditGrams] = useState<string>(entry.grams ? String(entry.grams) : "");
   const [name, setName] = useState(entry.name);
   const [kcal, setKcal] = useState(String(entry.kcal));
   const [proteinG, setProteinG] = useState(String(entry.proteinG));
   const [carbsG, setCarbsG] = useState(String(entry.carbsG));
   const [fatG, setFatG] = useState(String(entry.fatG));
+
+  // Derive inline scale input from the latest entry.grams unless the user is
+  // actively editing the current value, so in-place AI corrections or scaling
+  // never leave stale pre-update grams in the input (AC-18 / P2-AC-8).
+  const scaleGrams =
+    gramsDraft && gramsDraft.forGrams === entry.grams
+      ? gramsDraft.value
+      : entry.grams
+        ? String(entry.grams)
+        : "";
+
+  function openEdit() {
+    setName(entry.name);
+    setKcal(String(entry.kcal));
+    setProteinG(String(entry.proteinG));
+    setCarbsG(String(entry.carbsG));
+    setFatG(String(entry.fatG));
+    setEditGrams(entry.grams ? String(entry.grams) : "");
+    setEditing(true);
+  }
 
   async function saveEdit() {
     await editEntry(entry.id, {
@@ -731,10 +752,11 @@ function EntryRow({
       proteinG: Number(proteinG),
       carbsG: Number(carbsG),
       fatG: Number(fatG),
-      grams: entry.grams ? Number(grams || entry.grams) : entry.grams,
+      grams: entry.grams ? Number(editGrams || entry.grams) : entry.grams,
       quantity: entry.quantity,
       unit: entry.unit,
     });
+    setGramsDraft(null);
     setEditing(false);
     await onChanged();
   }
@@ -762,7 +784,7 @@ function EntryRow({
             <input aria-label="Fat g" type="number" value={fatG} onChange={(e) => setFatG(e.target.value)} />
           </div>
           {entry.grams ? (
-            <input aria-label="Grams" type="number" value={grams} onChange={(e) => setGrams(e.target.value)} />
+            <input aria-label="Grams" type="number" value={editGrams} onChange={(e) => setEditGrams(e.target.value)} />
           ) : null}
           <div style={{ display: "flex", gap: 6 }}>
             <button onClick={() => void saveEdit()}>Save</button>
@@ -771,7 +793,7 @@ function EntryRow({
         </div>
       ) : (
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <button onClick={() => setEditing(true)}>Edit</button>
+          <button onClick={openEdit}>Edit</button>
           {onCorrect ? (
             <button type="button" onClick={onCorrect}>Correct with AI</button>
           ) : null}
@@ -780,14 +802,15 @@ function EntryRow({
               <input
                 aria-label={`New grams for ${entry.name}`}
                 type="number"
-                value={grams}
-                onChange={(e) => setGrams(e.target.value)}
+                value={scaleGrams}
+                onChange={(e) => setGramsDraft({ forGrams: entry.grams, value: e.target.value })}
                 style={{ width: 80 }}
               />
               g
               <button
                 onClick={async () => {
-                  await scaleEntryByGrams(entry.id, Number(grams));
+                  await scaleEntryByGrams(entry.id, Number(scaleGrams));
+                  setGramsDraft(null);
                   await onChanged();
                 }}
               >
@@ -1098,13 +1121,13 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
     opencodeGoModel: "",
     openrouterModel: "",
   };
+  const aiSummary = day.aiConfigSummary;
   const [aiProvider, setAiProvider] = useState<"opencode_go" | "openrouter">(
-    aiSettings.primaryProvider === "openrouter" ? "openrouter" : "opencode_go",
+    aiSettings.primaryProvider ?? aiSummary?.primaryProvider ?? "opencode_go",
   );
   const [opencodeGoModel, setOpencodeGoModel] = useState(aiSettings.opencodeGoModel);
   const [openrouterModel, setOpenrouterModel] = useState(aiSettings.openrouterModel);
   const [aiSavedMsg, setAiSavedMsg] = useState<string | null>(null);
-  const aiSummary = day.aiConfigSummary;
 
   const sel = { width: "100%", padding: "8px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" };
 

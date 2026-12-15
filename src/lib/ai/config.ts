@@ -57,14 +57,22 @@ function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
+function parseProviderId(value: unknown): AiProviderId | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "openrouter" || normalized === "opencode_go") return normalized;
+  return undefined;
+}
+
 export function resolveAiConfig(
   env: Record<string, string | undefined> = process.env,
   aiSettings?: AiSettingsOverride | null,
 ): AiConfig {
+  // Precedence: explicit Settings override > env AI_PRIMARY_PROVIDER > default opencode_go (AC-5).
   const primaryProvider: AiProviderId =
-    aiSettings?.primaryProvider === "openrouter" || aiSettings?.primaryProvider === "opencode_go"
-      ? aiSettings.primaryProvider
-      : "opencode_go";
+    parseProviderId(aiSettings?.primaryProvider) ??
+    parseProviderId(env.AI_PRIMARY_PROVIDER) ??
+    "opencode_go";
   const fallbackProvider: AiProviderId =
     primaryProvider === "opencode_go" ? "openrouter" : "opencode_go";
 

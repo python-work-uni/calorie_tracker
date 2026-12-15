@@ -130,3 +130,94 @@ test("AC-29: female Hamwi matches tdeecalculator.net (165cm -> 56kg)", async () 
   });
   approx(r.idealWeightKg.hamwi, 56.6, 1, "female Hamwi 165cm (site shows 56kg)");
 });
+
+// Regression coverage for /verify findings on b5cd43b (Phase 2):
+// AC-5 (env-only primary provider switch), AC-9 / P2-AC-4 (multi-item grams
+// non-corruption), AC-33 / P2-AC-3 (no-space Australian kJ nutrition match).
+
+test("AC-5: AI_PRIMARY_PROVIDER switches primary/fallback via env alone; explicit Settings override wins", async () => {
+  const { resolveAiConfig } = await loadModule("../src/lib/ai/config.ts", [
+    "resolveAiConfig",
+  ]);
+  const env = {
+    OPENCODE_GO_API_KEY: "test-key-1",
+    OPENROUTER_API_KEY: "test-key-2",
+    AI_PRIMARY_PROVIDER: "openrouter",
+  };
+  const fromEnv = resolveAiConfig(env, undefined);
+  assert.equal(fromEnv.primaryProvider, "openrouter");
+  assert.equal(fromEnv.fallbackProvider, "opencode_go");
+
+  const withNullSettings = resolveAiConfig(env, { primaryProvider: null });
+  assert.equal(withNullSettings.primaryProvider, "openrouter");
+  assert.equal(withNullSettings.fallbackProvider, "opencode_go");
+
+  const overriddenBySettings = resolveAiConfig(env, { primaryProvider: "opencode_go" });
+  assert.equal(overriddenBySettings.primaryProvider, "opencode_go");
+  assert.equal(overriddenBySettings.fallbackProvider, "openrouter");
+});
+
+test("AC-9/P2-AC-4: multi-item explicit grams never overwrite item 0; clause-matched values lock the matching item", async () => {
+  const { parseExplicitValues, applyExplicitValues } = await loadModule(
+    "../src/lib/ai/explicit-values.ts",
+    ["parseExplicitValues", "applyExplicitValues"],
+  );
+  const text = "a bowl of white rice and 200g chicken breast";
+  const items = [
+    { name: "white rice", kcal: 260, proteinG: 5, carbsG: 56, fatG: 1, grams: null, quantity: 1, unit: "bowl" },
+    { name: "chicken breast", kcal: 250, proteinG: 46, carbsG: 0, fatG: 5, grams: 180, quantity: null, unit: null },
+  ];
+
+  // Without rawText, multi-item input must not blindly overwrite item 0.
+  const withoutText = applyExplicitValues(items, parseExplicitValues(text));
+  assert.equal(withoutText[0].grams, null);
+  assert.equal(withoutText[0].quantity, 1);
+  assert.equal(withoutText[0].unit, "bowl");
+
+  // With rawText, 200g locks onto chicken breast (item 1) while item 0 stays intact.
+  const withText = applyExplicitValues(items, parseExplicitValues(text), text);
+  assert.equal(withText[0].grams, null);
+  assert.equal(withText[0].quantity, 1);
+  assert.equal(withText[0].unit, "bowl");
+  assert.equal(withText[1].grams, 200);
+
+  // Explicit kcal + protein on a second item locks that item, not item 0.
+  const barText = "a bowl of white rice and protein bar 210 kcal 20g P";
+  const barItems = [
+    { name: "white rice", kcal: 260, proteinG: 5, carbsG: 56, fatG: 1, grams: null, quantity: 1, unit: "bowl" },
+    { name: "protein bar", kcal: 300, proteinG: 15, carbsG: 22, fatG: 8, grams: null, quantity: 1, unit: "bar" },
+  ];
+  const lockedBar = applyExplicitValues(barItems, parseExplicitValues(barText), barText);
+  assert.equal(lockedBar[0].kcal, 260);
+  assert.equal(lockedBar[0].proteinG, 5);
+  assert.equal(lockedBar[1].kcal, 210);
+  assert.equal(lockedBar[1].proteinG, 20);
+});
+
+test("AC-33/P2-AC-3: no-space Australian kJ snippets (e.g. 900kJ) are complete without invoking Firecrawl", async () => {
+  const { searchWeb } = await loadModule("../src/lib/search/web-search.ts", [
+    "searchWeb",
+  ]);
+  const snippet = "Per 100g: Energy 900kJ, Protein 20g, Carbohydrate 10g, Fat 5g";
+
+  for (const env of [
+    { TAVILY_API_KEY: "test-tavily", FIRECRAWL_API_KEY: "test-firecrawl" },
+    { TAVILY_API_KEY: "test-tavily" },
+  ]) {
+    let firecrawlCalls = 0;
+    const fetchImpl = async (url) => {
+      if (String(url).includes("firecrawl")) firecrawlCalls += 1;
+      return new Response(
+        JSON.stringify({
+          results: [{ url: "https://woolworths.com.au/p/1", title: "Macro bar", content: snippet }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const res = await searchWeb("Woolworths macro bar", { fetchImpl, env });
+    assert.equal(res.status, "ok");
+    assert.equal(res.noWebResult, false);
+    assert.equal(firecrawlCalls, 0);
+    assert.ok(res.context?.includes("900kJ"));
+  }
+});

@@ -114,3 +114,23 @@ test("session cookie is re-issued with fresh 180-day Max-Age on use (AC-2, verif
     )
     .toBe(true);
 });
+
+test("revoked or stale session cookie redirects cleanly to /login without a redirect loop (AC-2, verify-fix)", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([
+    {
+      name: "session",
+      value: "revoked-stale-token",
+      url: "http://localhost:3100",
+    },
+  ]);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByLabel("Passcode")).toBeVisible();
+
+  await page.goto("/login");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByLabel("Passcode")).toBeVisible();
+});

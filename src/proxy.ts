@@ -18,14 +18,18 @@ export function proxy(request: NextRequest) {
     pathname === "/favicon.ico";
 
   if (isPublic || hasSessionCookie) {
-    if (pathname === "/login" && hasSessionCookie) {
-      return NextResponse.redirect(new URL("/", request.url));
-    }
+    // Do not redirect /login -> / based solely on cookie presence: a revoked
+    // or stale cookie would bounce between / (validateSession -> /login) and
+    // /login (proxy -> /) in an infinite 307 loop (AC-2). /login validates the
+    // session server-side before redirecting to /.
     return NextResponse.next();
   }
 
   if (pathname.startsWith("/api/")) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Please sign in to continue.", code: "UNAUTHORIZED" },
+      { status: 401 },
+    );
   }
   return NextResponse.redirect(new URL("/login", request.url));
 }

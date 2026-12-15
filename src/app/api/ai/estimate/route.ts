@@ -63,6 +63,7 @@ export async function POST(request: Request) {
     let items = applyExplicitValues(
       result.data as ReturnType<typeof validateEstimatedItems>,
       parseExplicitValues(text),
+      text,
     );
     if (search.noWebResult) items = appendNoWebResultClause(items);
 

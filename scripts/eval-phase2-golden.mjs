@@ -101,7 +101,7 @@ async function estimateCase(caseDef) {
   );
   let items = isCorrection
     ? [result.data]
-    : applyExplicitValues(result.data, parseExplicitValues(caseDef.text));
+    : applyExplicitValues(result.data, parseExplicitValues(caseDef.text), caseDef.text);
   if (search.noWebResult) items = appendNoWebResultClause(items);
   return items;
 }

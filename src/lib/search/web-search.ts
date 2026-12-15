@@ -38,7 +38,7 @@ function failed(status: "empty" | "error", results: SearchResultItem[] = []): Se
 
 function hasCompleteNutrition(text: string): boolean {
   return (
-    /(kcal|\bkj\b)/i.test(text) &&
+    /(?:\b|\d)(?:kcal|kj)\b/i.test(text) &&
     /protein/i.test(text) &&
     /(carbs?|carbohydrates?)/i.test(text) &&
     /fat/i.test(text)

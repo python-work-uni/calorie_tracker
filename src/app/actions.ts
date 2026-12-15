@@ -26,6 +26,7 @@ import {
   updateEntry,
   updateSettings,
   type AiSettings,
+  type AppSettings,
   type EntryInput,
   type FoodEntry,
 } from "@/lib/store";
@@ -36,6 +37,7 @@ async function requireSession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token || !validateSession(token)) {
+    if (token) cookieStore.delete(SESSION_COOKIE);
     redirect("/login");
   }
   // Renewable on use (AC-2): validateSession extended the server-side
@@ -47,11 +49,13 @@ async function requireSession(): Promise<void> {
   cookieStore.set(SESSION_COOKIE, token, sessionCookieOptions());
 }
 
+export type PublicSettings = Omit<AppSettings, "passcodeHash">;
+
 export interface DayView {
   date: string;
   entries: FoodEntry[];
   target: { kcal: number; proteinG: number; carbsG: number; fatG: number; kind: "limit" | "surplus" };
-  settings: ReturnType<typeof getSettings>;
+  settings: PublicSettings;
   // Non-secret effective provider/model summary (AC-3, P2-T5).
   aiConfigSummary: ReturnType<typeof resolveAiConfig>;
 }
@@ -75,6 +79,13 @@ export async function getDay(localDate: string): Promise<DayView> {
   // currently active target for this date so later goal changes cannot
   // retroactively rewrite it (AC-25/AC-30).
   const resolved = resolveStoredTarget(localDate);
+  const publicSettings: PublicSettings = {
+    foodDefaults: settings.foodDefaults,
+    aiSettings: settings.aiSettings,
+    theme: settings.theme,
+    goal: settings.goal,
+    manualGoal: settings.manualGoal,
+  };
   return {
     date: localDate,
     entries: listEntries(localDate),
@@ -85,7 +96,7 @@ export async function getDay(localDate: string): Promise<DayView> {
       fatG: resolved.fatG,
       kind: resolved.kind,
     },
-    settings,
+    settings: publicSettings,
     aiConfigSummary: resolveAiConfig(process.env, settings.aiSettings),
   };
 }
@@ -270,6 +281,7 @@ export async function changePasscode(current: string, next: string): Promise<{ o
   if (next.length < 6) return { ok: false, error: "New passcode must be at least 6 characters." };
   updateSettings({ passcodeHash: hashPasscode(next) });
   revokeAllSessions();
+  (await cookies()).delete(SESSION_COOKIE);
   return { ok: true };
 }
 
