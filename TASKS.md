@@ -223,7 +223,7 @@ these assertions and expected values):
   - Dependencies or blockers: T3, T5, T6.
 
 - [ ] **T8 TDEE calculator and goal setting**
-  - Status 2026-12-15: implemented (`src/lib/tdee.ts` + UI); unit golden vectors pass and e2e verifies BMR 1780 / maintenance 2759 + set-goal; **skipped validation:** side-by-side comparison against tdeecalculator.net not performed, so Berkhan exact parity (A8) and any formula-variant differences remain unverified. Task stays open for that spot-check.
+  - Status 2026-12-15: implemented (`src/lib/tdee.ts` + UI); unit golden vectors pass and e2e verifies BMR 1780 / maintenance 2759 + set-goal; Berkhan side-by-side spot-check performed live during `/fix` (`c75c7ec`): male 160/170/180/190/200cm -> 60/70/80/90/100kg measured from tdeecalculator.net (exact-value regression test in `tests/verify-fixes.test.mjs`; `/verify` on `c75c7ec` re-probed 180cm male -> 80kg), superseding the shape-only A8 encoding. Task stays open until the two-profile (one per BMR branch) side-by-side manual sign-off is recorded.
   - Scope: Pure calculation module plus calculator UI. Inputs per AC-28
     (Mifflin-St Jeor without body-fat %, Katch-McArdle with it, five
     activity multipliers). Outputs per AC-29 (BMR, maintenance daily/weekly,
