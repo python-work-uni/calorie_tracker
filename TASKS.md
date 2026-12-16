@@ -255,8 +255,8 @@ composer + Preview & Confirm, correction UI, golden fixture +
 (lint + typecheck + 52/52 unit tests including the Phase 2 acceptance
 suite + production build), `npm run test:e2e` 19/19 PASS (Phase 1: 8,
 Phase 2: 11); after the `686cbe8` verify-fix batch: `npm run gate` PASS
-(55/55 unit tests) and `npm run test:e2e` 20/20 PASS (Phase 1: 8, Phase 2:
-12), `.next/static/` secrets grep clean, and MV-1/MV-2/MV-3 PASS
+(55/55 unit tests) and `npm run test:e2e` 20/20 PASS (Phase 1: 9, Phase 2:
+11), `.next/static/` secrets grep clean, and MV-1/MV-2/MV-3 PASS
 at 412x915 mobile emulation (thumb-zone controls sit in the fixed bottom
 bar with no horizontal scroll; Settings switcher + My Food Defaults
 visible; grouped-card correction updates in place with recomputed

@@ -221,3 +221,79 @@ test("AC-33/P2-AC-3: no-space Australian kJ snippets (e.g. 900kJ) are complete w
     assert.ok(res.context?.includes("900kJ"));
   }
 });
+
+// Regression coverage for /verify finding on 9b824fc (P2-AC-3):
+// Snippets with nutrient table headings or energy-only figures (no numeric
+// macros) must not bypass Firecrawl.
+test("AC-33/P2-AC-3: table-heading-only and energy-only Tavily snippets trigger Firecrawl (max 1 URL)", async () => {
+  const { searchWeb } = await loadModule("../src/lib/search/web-search.ts", [
+    "searchWeb",
+  ]);
+  const env = { TAVILY_API_KEY: "test-tavily", FIRECRAWL_API_KEY: "test-firecrawl" };
+  const incompleteSnippets = [
+    {
+      label: "table-headings-no-figures",
+      content: "Nutrition Information (per 100g): Energy (kJ/kcal), Protein (g), Carbohydrate (g), Fat (g)",
+    },
+    {
+      label: "energy-figure-only",
+      content: "Energy 900kJ per 100g. See pack for Protein, Carbohydrate, and Fat.",
+    },
+    {
+      label: "partial-macros-missing-fat",
+      content: "Per 100g: 215 kcal, Protein 20g, Carbs 10g, Fat listed on pack.",
+    },
+  ];
+
+  for (const { label, content } of incompleteSnippets) {
+    let firecrawlCalls = 0;
+    const fetchImpl = async (url) => {
+      if (String(url).includes("api.tavily.com")) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              { url: "https://woolworths.com.au/p/1", title: "Macro bar", content },
+              { url: "https://woolworths.com.au/p/2", title: "Macro bar 2", content },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      firecrawlCalls += 1;
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { markdown: "Scraped: Energy 900kJ, Protein 20g, Carbs 10g, Fat 5g" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const res = await searchWeb("Woolworths macro bar", { fetchImpl, env });
+    assert.equal(firecrawlCalls, 1, `${label}: expected exactly 1 Firecrawl call`);
+    assert.equal(res.status, "ok", `${label}: expected status ok after Firecrawl`);
+    assert.equal(res.noWebResult, false, `${label}: expected noWebResult false`);
+    assert.ok(res.context?.includes("Scraped: Energy 900kJ"), `${label}: expected scraped context`);
+  }
+
+  // Complete numeric figures in table or value-first formats still skip Firecrawl.
+  const completeSnippets = [
+    "215 kcal, 20g protein, 10g carbs, 5g fat",
+    "| Energy (kJ) | 900 | Protein (g) | 20 | Carbohydrate (g) | 10 | Fat, total (g) | 5 |",
+  ];
+  for (const content of completeSnippets) {
+    let firecrawlCalls = 0;
+    const fetchImpl = async (url) => {
+      if (String(url).includes("firecrawl")) firecrawlCalls += 1;
+      return new Response(
+        JSON.stringify({
+          results: [{ url: "https://woolworths.com.au/p/1", title: "Macro bar", content }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const res = await searchWeb("Woolworths macro bar", { fetchImpl, env });
+    assert.equal(firecrawlCalls, 0, `complete snippet should skip Firecrawl: ${content}`);
+    assert.equal(res.status, "ok");
+    assert.equal(res.noWebResult, false);
+  }
+});

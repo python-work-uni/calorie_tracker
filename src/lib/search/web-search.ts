@@ -36,12 +36,31 @@ function failed(status: "empty" | "error", results: SearchResultItem[] = []): Se
   return { status, context: null, noWebResult: true, results };
 }
 
+function hasEnergyFigure(text: string): boolean {
+  return (
+    /\b\d[\d,]*(?:\.\d+)?\s*(?:kcal|kj)\b/i.test(text) ||
+    /\b(?:kcal|kj)\b\s*[:|)\-\s]{0,6}\d[\d,]*(?:\.\d+)?\b/i.test(text)
+  );
+}
+
+function hasMacroFigure(text: string, labelPattern: string): boolean {
+  const labelFirst = new RegExp(
+    `\\b(?:${labelPattern})\\b(?:\\s*[,\\-/]?\\s*total)?(?:\\s*\\(g\\))?(?:\\s*[:|\\-=]\\s*|\\s+)<?\\s*\\d+(?:\\.\\d+)?\\s*(?:g\\b|mg\\b|(?=[\\s,;|)\\n]|$))`,
+    "i",
+  );
+  const valueFirst = new RegExp(
+    `\\b\\d+(?:\\.\\d+)?\\s*g\\s+(?:${labelPattern})\\b(?!\\s*[- ]?free\\b)`,
+    "i",
+  );
+  return labelFirst.test(text) || valueFirst.test(text);
+}
+
 function hasCompleteNutrition(text: string): boolean {
   return (
-    /(?:\b|\d)(?:kcal|kj)\b/i.test(text) &&
-    /protein/i.test(text) &&
-    /(carbs?|carbohydrates?)/i.test(text) &&
-    /fat/i.test(text)
+    hasEnergyFigure(text) &&
+    hasMacroFigure(text, "protein") &&
+    hasMacroFigure(text, "carbs?|carbohydrates?") &&
+    hasMacroFigure(text, "fat")
   );
 }
 
