@@ -251,10 +251,12 @@ in `ROADMAP.md`; the next phase is entered via its own `/plan` +
 Implemented P2-T1 to P2-T8 (`src/lib/ai/*`, `src/lib/search/*`,
 `/api/ai/estimate` + `/api/ai/correct`, Settings AI switcher, thumb-zone
 composer + Preview & Confirm, correction UI, golden fixture +
-`npm run eval:golden`). Evidence at implementation: `npm run gate` PASS
+`npm run eval:golden`). Evidence at implementation (`b5cd43b`): `npm run gate` PASS
 (lint + typecheck + 52/52 unit tests including the Phase 2 acceptance
 suite + production build), `npm run test:e2e` 19/19 PASS (Phase 1: 8,
-Phase 2: 11), `.next/static/` secrets grep clean, and MV-1/MV-2/MV-3 PASS
+Phase 2: 11); after the `686cbe8` verify-fix batch: `npm run gate` PASS
+(55/55 unit tests) and `npm run test:e2e` 20/20 PASS (Phase 1: 8, Phase 2:
+12), `.next/static/` secrets grep clean, and MV-1/MV-2/MV-3 PASS
 at 412x915 mobile emulation (thumb-zone controls sit in the fixed bottom
 bar with no horizontal scroll; Settings switcher + My Food Defaults
 visible; grouped-card correction updates in place with recomputed

@@ -49,6 +49,7 @@ npm run eval:golden # opt-in LIVE golden-set run; needs keys in .env.local (see 
 
 | Variable | Purpose |
 |---|---|
+| `AI_PRIMARY_PROVIDER` | Primary/fallback switch: `opencode_go` (default) or `openrouter` (Phase 2) |
 | `OPENCODE_GO_API_KEY`, `OPENCODE_GO_MODEL` | Primary AI provider (Phase 2) |
 | `OPENCODE_GO_BASE_URL` (optional) | Primary base URL override (default `https://opencode.ai/zen/go/v1`) |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | AI fallback (Phase 2) |
