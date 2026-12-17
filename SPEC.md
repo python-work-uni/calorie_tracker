@@ -357,6 +357,102 @@ browser-boundary mocks + stubbed `MediaRecorder` + real Confirm/Pantry Server
 Actions in e2e, real route-contract tests against the dev server with zero
 provider keys).
 
+### Phase 4 acceptance criteria (refined 2026-12-18 at `/acceptance`)
+
+Global AC-1 to AC-35 above are unchanged. For Phase 4 (`P4-T1` to `P4-T8` in
+`TASKS.md`, U2 streak/target-hit definitions and Favorites/Pantry schema
+approved), the phase's target criteria (`AC-2, AC-3, AC-11, AC-17, AC-19,
+AC-22, AC-23, AC-24, AC-25, AC-26, AC-27, AC-30, AC-31, AC-32`) are refined to
+the following checkable criteria, encoded as red-by-design tests in
+`tests/phase4-*.test.mjs` and `e2e/phase4.spec.ts` (criterion-to-test mapping
+and contract details in `TASKS.md`, "Phase 4 acceptance tests"):
+
+1. **P4-AC-1 (AC-2, AC-11, AC-22, AC-23, AC-25, AC-26, AC-30):** Reversible SQL
+   migrations `supabase/migrations/0004_phase4_up.sql` and
+   `0004_phase4_down.sql` create and drop `public.favorite_meals`,
+   `public.weight_checkins` (unique `local_date`, positive metric `weight_kg`,
+   `local_date` index), and `public.settings` columns (`tdee_profile`,
+   `tdee_goal_selection`, `auto_recalc_tdee boolean not null default false`).
+   `src/lib/store.ts` exports validated metric CRUD helpers (`saveFavoriteMeal`,
+   `listFavoriteMeals`, `deleteFavoriteMeal`, `deletePantryItem`,
+   `saveWeightCheckIn` with same-date upsert, `listWeightCheckIns`,
+   `deleteWeightCheckIn`, `listAllEntries`) and backward-compatible normalized
+   `AppSettings` defaults without exposing `passcodeHash`. (Live SQL execution
+   is manual `P4-MV-3` gated on U1.)
+2. **P4-AC-2 (AC-2, AC-11, AC-17, AC-19, AC-22, AC-23, AC-24, AC-25):**
+   `src/lib/favorites.ts` derives deduplicated Recent Meals (single items and
+   grouped meals by `groupId` with combined subtotals, newest first, excluding
+   deleted rows) and builds re-log payloads from Pantry items (default serving
+   grams or custom grams via grams-first scaling), saved Favorites (single or
+   group), and Recent Meals (single or group). Re-logging preserves frozen
+   kcal/P/C/F/portion/assumption notes, targets today or a backdated date,
+   stamps a fresh `createdAt`, assigns a fresh `groupId` for groups, and makes
+   zero AI/search/network calls. All Phase 4 Favorites/Pantry/Recent Server
+   Actions guard with `requireSession()`.
+3. **P4-AC-3 (AC-2, AC-23, AC-24, AC-25, AC-26, AC-30):** `src/lib/trends.ts`
+   computes 7-day and 30-day calorie/macro series paired with each date's frozen
+   historical `TargetSnapshot` (plus logged-day and full-window averages),
+   computes ascending metric `kg` weight trend-line points (moving average and
+   `deltaKg`), and provides `recalculateTdeeForWeight` using `calculateTdee` +
+   `goalFromSelection`. Opt-in `autoRecalcTdee` defaults to `false`; when
+   enabled with a saved TDEE profile/selection, logging a latest weight check-in
+   updates today's target only without rewriting completed past snapshots. All
+   Phase 4 trends/weight Server Actions guard with `requireSession()`.
+4. **P4-AC-4 (AC-24, AC-25, AC-32; U2):** `src/lib/gamification.ts` implements
+   approved U2 rules: `currentStreak` counts consecutive local dates with
+   `>= 1` non-deleted entry ending today (or yesterday when today has no entry
+   yet; `0` otherwise); `longestStreak` spans month/year boundaries;
+   `weeklyDots` evaluates 7 consecutive local days against each date's frozen
+   `TargetSnapshot` (`hit` for `<= target.kcal` on `limit` goals and
+   `>= target.kcal` on `surplus`/Bulking goals; `miss` otherwise; `empty` when
+   no entries); and 7/14/30-day milestone `badges` recompute dynamically on
+   backdated logs, edits, deletions, and undos. `DayView` carries `gamification`.
+5. **P4-AC-5 (AC-2, AC-3, AC-23, AC-27):** `src/lib/export.ts` builds versioned
+   metric JSON (`buildJsonExport`, schemaVersion `1`, excluding soft-deleted
+   entries, `passcodeHash`, session tokens, and API keys) and RFC-4180 escaped
+   metric CSV (`buildCsvExport` with columns
+   `local_date,created_at,group_id,name,kcal,protein_g,carbs_g,fat_g,grams,quantity,unit,assumption_note`
+   in chronological order). `GET /api/export` validates session first (`401
+   UNAUTHORIZED`), rejects invalid/missing `format` (`400 VALIDATION_ERROR`),
+   and serves `format=csv` or `format=json` with `Content-Disposition:
+   attachment` and `Cache-Control: no-store`.
+6. **P4-AC-6 (AC-11, AC-17, AC-19, AC-22, AC-23, AC-24, AC-31):** The
+   collapsible **Favorites & Recent** panel (opened via the **Favorites &
+   Recent** button so default home stays minimal and Phase 1–3 tests remain
+   collision-free) supports one-tap **Re-log** of Pantry items (at default or
+   custom grams), saved Favorites (single and grouped meals), and Recent Meals
+   onto today or a backdated date with zero `/api/ai/*` or `/api/barcode/*`
+   requests; day-list entries and grouped meal cards provide **Save to
+   Favorites**.
+7. **P4-AC-7 (AC-23, AC-24, AC-25, AC-26, AC-30, AC-31, AC-32):** The home
+   gamification strip (`Logging streak and goals`) displays the streak counter,
+   7-day weekly target-hit dots, and 7/14/30-day milestone badges, recomputing
+   dynamically on log/delete/undo. **History & Trends** renders toggleable
+   `7 days` / `30 days` SVG calorie charts (`Calorie trend chart`) and averages,
+   a metric **Weight log** form with `Weight trend chart`, and the opt-in
+   `Auto-recalculate TDEE on weight check-in` toggle preserving past day
+   snapshots.
+8. **P4-AC-8 (AC-2, AC-3, AC-27):** **History & Trends** exposes one-tap
+   **Export CSV** and **Export JSON** controls downloading from
+   `/api/export?format=csv` and `/api/export?format=json`.
+9. **P4-AC-9 (AC-2, AC-3, AC-22, AC-26, AC-27, AC-31, AC-32):** `README.md`
+   documents Phase 4 features, U2 streak/target-hit definitions, `/api/export`,
+   and `0004_phase4_up/down.sql` migration/rollback. Mobile 412x915 light/AMOLED
+   dark visual check (`P4-MV-1`), spreadsheet CSV/JSON inspection (`P4-MV-2`),
+   and live Supabase SQL execution (`P4-MV-3`) are manual validations in
+   `TASKS.md`.
+
+Ambiguities in `TASKS.md` P4-T1 to P4-T8 resolved by stated assumption for
+`/acceptance` (detail in `TASKS.md`; amend both files together if `/implement`
+or `/verify` disagrees): module/function signatures in `src/lib/favorites.ts`,
+`src/lib/trends.ts`, `src/lib/gamification.ts`, `src/lib/export.ts`, and
+`src/lib/store.ts`; Server Action names in `src/app/actions.ts`; `/api/export`
+error codes and attachment filenames; collapsible default state of the
+**Favorites & Recent** panel (preserving minimal home and Phase 1–3 locator
+isolation); and exact accessible labels/headings for the gamification strip,
+Favorites & Recent panel, History & Trends charts, weight log, and export
+controls.
+
 ## In scope
 
 - Installable mobile-first PWA on the S26 Plus home screen; Firefox Android

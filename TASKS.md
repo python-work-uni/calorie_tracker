@@ -1,11 +1,12 @@
 # Project tasks
 
-Current phase: **(none — ready for next phase: Phase 4: History, favourites,
-trends, and gamification)**. Phases 4–5 remain outlined in `ROADMAP.md`;
-completed Phases 1–3 (including Phase 2–3 reference contracts below and
-deferred manual/Phase 5 residuals) are recorded under `## Completed`.
-Tasks are marked complete during `/implement`, only after their cited
-acceptance criteria and required validation pass.
+Current phase: **Phase 4: History, favourites, trends, and gamification**
+(`P4-T1`–`P4-T8` implemented and recorded under `## Completed` below; pending
+`/verify`). Phase 5 remains outlined in `ROADMAP.md`; completed Phases 1–4
+(including Phase 2–4 reference contracts below and deferred manual/Phase 5
+residuals) are recorded under `## Completed`. Tasks are marked complete during
+`/implement`, only after their cited acceptance criteria and required
+validation pass.
 
 ## Approved Phase 2 decisions (2026-12-15)
 
@@ -479,11 +480,392 @@ together if a different shape is chosen):
   `public.pantry_items`; existing `entries`, `entry_groups`,
   `target_snapshots`, `sessions`, and `settings` are unaffected.
 
-## Current phase
-
-(none — ready for next phase)
-
 ## Completed
+
+### Phase 4: History, favourites, trends, and gamification (implemented 2026-12-18, pending `/verify`)
+
+Implemented P4-T1 to P4-T8 (`supabase/migrations/0004_phase4_up/down.sql`,
+`src/lib/store.ts` Phase 4 persistence, `src/lib/favorites.ts`,
+`src/lib/trends.ts`, `src/lib/gamification.ts`, `src/lib/export.ts`,
+`src/app/api/export/route.ts`, session-guarded Phase 4 Server Actions in
+`src/app/actions.ts`, gamification strip + collapsible Favorites & Recent
+panel + History & Trends/weight log/export UI in `src/app/Dashboard.tsx`,
+README Phase 4 docs). Evidence at implementation: `npm run gate` PASS
+(lint 0 errors, typecheck 0 errors, 107/107 unit tests including all 17
+Phase 4 acceptance tests, production build clean); `npm run test:e2e`
+36/36 PASS (Phase 1: 9, Phase 2: 11, Phase 3: 11, Phase 4: 5);
+`.next/static/` secrets grep clean. **Deferred residuals — never recorded
+as passed:** P4-MV-1 mobile 412x915 light/AMOLED visual check, P4-MV-2
+spreadsheet/CSV/JSON inspection, and P4-MV-3 live Supabase
+`0004_phase4_up/down.sql` execution (no Postgres provisioned at
+`/implement` time; automated migration file-content test only).
+
+#### Approved Phase 4 decisions (from `ROADMAP.md` and `SPEC.md`)
+
+1. **U2 — Streak and target-hit definitions (AC-32, approved 2026-12-15):**
+   - A local calendar day counts toward the logging streak if it has at least
+     one confirmed (non-deleted) entry after all edits/deletions (`entries`
+     store UTC `created_at` plus device-local `local_date`).
+   - The current streak runs consecutively up to today (`todayLocalDate`), or
+     through yesterday (`todayLocalDate - 1`) if today has no entry yet (`0`
+     if neither today nor yesterday has an entry).
+   - A day is a target-hit if it has at least one confirmed entry AND its
+     total kcal is `<= snapshot.kcal` for `limit` goals (Maintenance, Cutting,
+     manual override) or `>= snapshot.kcal` for `surplus` (Bulking / custom
+     positive offset) goals.
+   - A same-day goal change updates only that day's snapshot; completed past
+     days never change (AC-25). Streaks, weekly target-hit dots, and
+     7/14/30-day milestone badges recompute dynamically whenever past or
+     current days are logged, edited, deleted, or restored.
+2. **AC-11 / AC-22 — Favorites/Pantry schema boundary (approved 2026-12-18):**
+   - Phase 3 already created `public.pantry_items` (`0003_phase3_up.sql`) with
+     per-100g nutrition and `default_serving_grams`. Phase 4 adds one-tap
+     re-logging (at default serving or grams-first custom scaling, AC-19) from
+     Pantry, plus saved Favorites (single items and multi-item grouped meals)
+     and derived Recent Meals — always stamping fresh `created_at` at re-log
+     time, assigning a fresh `group_id` for grouped meals, and bypassing AI
+     and search entirely.
+3. **AC-26 / AC-30 — Optional automatic TDEE recalculation on weight check-in:**
+   - Metric `kg` check-ins only (AC-23). Automatic TDEE recalculation is
+     strictly opt-in (`autoRecalcTdee`, default `false`). When enabled with a
+     saved TDEE profile and goal selection, logging a latest weight check-in
+     recalculates via `calculateTdee` + `goalFromSelection` and updates only
+     the active/today target snapshot — never rewriting completed past days
+     (AC-25).
+4. **Next.js rules (`AGENTS.md`):** Before writing or modifying Next.js
+   Route Handlers, Server Actions, or config, consult the installed docs under
+   `node_modules/next/dist/docs/` for this Next.js version. Modules under
+   `src/lib/` must keep relative `.ts` imports only (no `@/` alias) so
+   `node --test` can load them directly.
+
+#### Phase 4 validation commands
+
+```bash
+npm ci
+npm run gate                    # lint + typecheck + unit/acceptance tests + production build (offline, zero live keys)
+npm run test:e2e                # Playwright e2e suite (Phases 1–4)
+! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY" .next/static/
+npx supabase db lint && npx supabase db reset   # once Postgres/Supabase is provisioned (U1)
+```
+
+#### Phase 4 acceptance tests (encoded at `/acceptance`, 2026-12-18)
+
+Red-by-design tests (run: `npm test` for `tests/phase4-*.test.mjs`,
+`npx playwright test e2e/phase4.spec.ts` / `npm run test:e2e` for
+`e2e/phase4.spec.ts`). Initial run: `npm test` 107 tests — 90 Phase 1–3 pass,
+17 Phase 4 fail, every Phase 4 failure an assertion naming the unmet criterion
+(`loadModule` in `tests/helpers.mjs` turns a missing module/export into that
+assertion, not a load/compile error). `npx playwright test e2e/phase4.spec.ts`:
+5/5 failed on expected assertions (`/api/export` 404 vs 401, missing `Save to
+Favorites`, missing `Logging streak and goals` region, missing `History &
+Trends` section). No setup/compile errors (`npm run lint` and `npm run
+typecheck` both clean). `SPEC.md` gained the matching "Phase 4 acceptance
+criteria (refined)" subsection (`P4-AC-1` to `P4-AC-9`); global `AC-1` to
+`AC-35`, Phase 2 `P2-AC-1` to `P2-AC-10`, and Phase 3 `P3-AC-1` to `P3-AC-10`
+remain unchanged.
+
+##### Criterion-to-test mapping (Phase 4)
+
+| Global AC / budget | P4 task(s) | Automated test(s) | Manual |
+|---|---|---|---|
+| AC-2 (session guard) | P4-T1–P4-T5 | `tests/phase4-store-migrations.test.mjs` `actions.ts` `requireSession()` & `/api/export` `validateSession` checks; `e2e/phase4.spec.ts` unauthenticated/bogus-cookie 401 test on `GET /api/export` | — |
+| AC-3 (server-only keys, no secret leakage) | P4-T1, P4-T5, P4-T8 | `tests/phase4-export.test.mjs` JSON secret-exclusion test (`passcodeHash`, `tokenHash`); `e2e/phase4.spec.ts` CSV/JSON secret-exclusion assertions; Phase 4 gate `.next/static/` grep | P4-MV-2 |
+| AC-11 (saved packaged Pantry reuse) | P4-T1, P4-T2, P4-T6 | `tests/phase4-store-migrations.test.mjs` `deletePantryItem`; `tests/phase4-favorites.test.mjs` `buildRelogEntriesFromPantry`; `e2e/phase4.spec.ts` barcode-to-Pantry one-tap default & custom grams re-log | P4-MV-1 |
+| AC-17 (grouped meal card + subtotal, flat list) | P4-T2, P4-T6 | `tests/phase4-favorites.test.mjs` `deriveRecentMeals` & fresh `groupId` re-log; `e2e/phase4.spec.ts` grouped Favorite save & re-log subtotal test | P4-MV-1 |
+| AC-19 (grams-first proportional scaling) | P4-T2, P4-T6 | `tests/phase4-favorites.test.mjs` `buildRelogEntriesFromPantry` custom grams scaling; `e2e/phase4.spec.ts` Pantry custom grams re-log test (`50g -> 200 kcal`, `100g -> 400 kcal`) | — |
+| AC-22 (Favorites & Recent one-tap re-log, zero AI, fresh timestamp) | P4-T1, P4-T2, P4-T6, P4-T8 | `tests/phase4-store-migrations.test.mjs` `0004_phase4_up/down.sql` & Favorite CRUD; `tests/phase4-favorites.test.mjs` frozen values, fresh `createdAt`/`groupId`, zero `fetch`; `e2e/phase4.spec.ts` zero `/api/ai/*` or `/api/barcode/*` requests on re-log | P4-MV-1, P4-MV-3 |
+| AC-23 (strictly metric four nutrients + `kg`) | P4-T1–P4-T3, P4-T5–P4-T7 | `tests/phase4-store-migrations.test.mjs` positive `weight_kg` & non-negative macro checks; `tests/phase4-trends.test.mjs` `kg` trend & TDEE; `tests/phase4-export.test.mjs` metric units & CSV columns; `e2e/phase4.spec.ts` export & weight check-in tests | P4-MV-2 |
+| AC-24 (local midnight, backdating) | P4-T2–P4-T4, P4-T6, P4-T7 | `tests/phase4-favorites.test.mjs` backdated re-log; `tests/phase4-gamification.test.mjs` month/year boundaries & backdating gap-fill; `e2e/phase4.spec.ts` backdated Favorite re-log & dynamic streak/dot recomputation | — |
+| AC-25 (historical target preservation) | P4-T1–P4-T4, P4-T7 | `tests/phase4-trends.test.mjs` frozen snapshot pairing; `tests/phase4-gamification.test.mjs` frozen `limit` vs `surplus` dots; `e2e/phase4.spec.ts` auto TDEE recalc updates today without altering past day's 1950 kcal snapshot | — |
+| AC-26 (7d/30d charts & averages, kg weight log + trend + optional auto TDEE recalc) | P4-T1, P4-T3, P4-T7, P4-T8 | `tests/phase4-store-migrations.test.mjs` `weight_checkins` & `auto_recalc_tdee` default `false`; `tests/phase4-trends.test.mjs` `buildCalorieSeries` (7d/30d), `buildWeightTrend`, `recalculateTdeeForWeight`; `e2e/phase4.spec.ts` 7d/30d toggle, weight log, trend SVG, opt-in auto recalc | P4-MV-1, P4-MV-3 |
+| AC-27 (one-tap CSV & JSON export) | P4-T5, P4-T7, P4-T8 | `tests/phase4-export.test.mjs` `buildJsonExport` & `buildCsvExport` (RFC-4180); `tests/phase4-store-migrations.test.mjs` `/api/export` route & README checks; `e2e/phase4.spec.ts` API 401/400/200 & UI download tests | P4-MV-2 |
+| AC-30 (Set as my daily goal + auto TDEE recalc persistence + manual override) | P4-T1, P4-T3, P4-T7 | `tests/phase4-store-migrations.test.mjs` `tdee_profile`/`tdee_goal_selection` columns & settings normalization; `tests/phase4-trends.test.mjs` `recalculateTdeeForWeight`; `e2e/phase4.spec.ts` TDEE goal + weight check-in auto recalc | — |
+| AC-31 (system/light/AMOLED dark theme, minimal One UI aesthetic) | P4-T6, P4-T7 | Collapsible `Favorites & Recent` panel + minimal `Logging streak and goals` strip verified in `e2e/phase4.spec.ts` (Phase 1–3 theme/layout tests preserved) | P4-MV-1 |
+| AC-32 / U2 (streak counter, weekly target-hit dots, 7/14/30-day milestone badges) | P4-T4, P4-T7, P4-T8 | `tests/phase4-gamification.test.mjs` empty, today, yesterday-preserved, gap, month/year boundaries, backdate/delete/undo dynamic recompute, limit vs surplus dots, 7/14/30 badges; `e2e/phase4.spec.ts` UI streak/dots/badges & delete/undo recompute | P4-MV-1 |
+
+##### Contracts and assumptions adopted at `/acceptance` (Phase 4)
+
+Where P4-T1 to P4-T8 left signatures/shapes unnamed, the tests nominate the
+following; `/implement` builds to them (amend `SPEC.md` + this section together
+if a different shape is chosen):
+
+1. **Lib modules** (relative `.ts` imports only under `src/lib/` so `node --test`
+   loads them directly): `src/lib/store.ts` (extended), `src/lib/favorites.ts`,
+   `src/lib/trends.ts`, `src/lib/gamification.ts`, `src/lib/export.ts`.
+2. **Migrations & store (`P4-T1`):**
+   - `supabase/migrations/0004_phase4_up.sql` creates `public.favorite_meals`,
+     `public.weight_checkins` (`local_date date unique not null`, `weight_kg > 0`,
+     index on `local_date`), and alters `public.settings` to add
+     `tdee_profile jsonb`, `tdee_goal_selection jsonb`, and
+     `auto_recalc_tdee boolean not null default false`; `0004_phase4_down.sql`
+     drops both tables and all three columns cleanly.
+   - `src/lib/store.ts` exports `saveFavoriteMeal`, `listFavoriteMeals`,
+     `deleteFavoriteMeal`, `deletePantryItem`, `saveWeightCheckIn` (upserts on
+     `localDate`, validates `YYYY-MM-DD` and `weightKg > 0`),
+     `listWeightCheckIns` (ascending by `localDate`), `deleteWeightCheckIn`,
+     and `listAllEntries` (non-deleted entries ordered chronologically).
+     `getSettings()` normalizes `tdeeProfile: null`, `tdeeGoalSelection: null`,
+     and `autoRecalcTdee: false`.
+3. **Favorites & Recents (`P4-T2`, `src/lib/favorites.ts`):**
+   - `deriveRecentMeals(entries, limit?)` returns `{ key, kind: "single"|"group",
+     name, lastLoggedAt, lastLocalDate, totalKcal, totalProteinG, totalCarbsG,
+     totalFatG, items }[]` ordered newest first, excluding deleted entries,
+     deduplicated cleanly.
+   - `buildRelogEntriesFromPantry(item, localDate, { grams? })`,
+     `buildRelogEntriesFromFavorite(favorite, localDate)`, and
+     `buildRelogEntriesFromRecent(recent, localDate)` return `EntryInput[]` with
+     `groupId: null` so `createEntriesSubmission` assigns a fresh `groupId` for
+     multi-item meals and stamps a fresh `createdAt` at re-log time with zero
+     network/AI calls.
+4. **Trends & auto TDEE (`P4-T3`, `src/lib/trends.ts`):**
+   - `buildCalorieSeries({ entries, snapshots, currentGoal, anchorDate, days })`
+     returns `{ days, anchorDate, points, loggedDaysCount, averageLoggedKcal,
+     averageWindowKcal, averageLoggedMacros }` where each point has `{ date,
+     kcal, proteinG, carbsG, fatG, hasEntries, target }` paired with its frozen
+     historical `TargetSnapshot`.
+   - `buildWeightTrend(checkIns, windowSize?)` returns `{ points: [{ id,
+     localDate, weightKg, trendKg, note }], startWeightKg, latestWeightKg,
+     deltaKg }`.
+   - `recalculateTdeeForWeight(profile, selection, newWeightKg)` validates
+     `newWeightKg > 0` and delegates to `calculateTdee` + `goalFromSelection`.
+5. **Gamification (`P4-T4`, `src/lib/gamification.ts`):**
+   - `computeGamification({ entries, snapshots, currentGoal, todayLocalDate })`
+     returns `{ currentStreak, longestStreak, weeklyDots, badges }` following U2
+     strictly; `weeklyDots` has 7 ascending daily items (`{ date, hasEntries,
+     totalKcal, targetKcal, targetKind, status: "hit"|"miss"|"empty" }`);
+     `badges` has 3 entries with `threshold` `[7, 14, 30]` and `{ id, label,
+     threshold, earned, progress }`.
+6. **Export (`P4-T5`, `src/lib/export.ts` & `src/app/api/export/route.ts`):**
+   - `buildJsonExport({ entries, snapshots, pantryItems, favoriteMeals,
+     weightCheckIns, settings, exportedAt? })` returns `{ schemaVersion: 1,
+     exportedAt, units: { energy: "kcal", macros: "g", bodyWeight: "kg",
+     height: "cm" }, entries, targetSnapshots, pantryItems, favoriteMeals,
+     weightCheckIns, settings }` excluding soft-deleted entries, `passcodeHash`,
+     session tokens, and API keys.
+   - `buildCsvExport(entries)` returns RFC-4180 CSV with header
+     `local_date,created_at,group_id,name,kcal,protein_g,carbs_g,fat_g,grams,quantity,unit,assumption_note`.
+   - `GET /api/export?format=csv|json` validates session first (`401
+     UNAUTHORIZED`), returns `400 VALIDATION_ERROR` on missing/bad format, and
+     serves `200` with `Content-Disposition: attachment` and `Cache-Control:
+     no-store`.
+7. **Server Actions (`src/app/actions.ts`):**
+   - Exports `getFavoritesAndRecents`, `saveEntryToFavorites`,
+     `saveGroupToFavorites`, `saveFavoriteMealAction`,
+     `deleteFavoriteMealAction`, `deletePantryItemAction`, `relogPantryItem`,
+     `relogFavoriteMeal`, `relogRecentMeal`, `getTrendsView`, `logWeightCheckIn`,
+     `deleteWeightCheckInAction`, `saveAutoRecalcTdee` (all guarded by
+     `await requireSession()`). `DayView` attaches `gamification`; `applyGoal`
+     optionally accepts `{ profile, selection }` to persist TDEE profile/goal
+     selection for opt-in auto-recalculation.
+8. **UI labels & collision-free layout (`src/app/Dashboard.tsx`):**
+   - Lightweight gamification region: `<section aria-label="Logging streak and goals">`
+     near the hero with `Streak: N days` (or `1 day`), weekly calendar container
+     `aria-label="Weekly target-hit calendar"` holding 7 elements whose
+     `aria-label` includes date and `hit|miss|empty`, and badges container
+     `aria-label="Milestone badges"` listing `7-day streak`, `14-day streak`,
+     `30-day streak`.
+   - Collapsible **Favorites & Recent** panel (closed by default so home stays
+     minimal and existing Phase 1–3 unscoped `page.getByText(...)` tests never
+     collide with Recent/Pantry rows): toggle button `Favorites & Recent` opens
+     `<section>` with heading `Favorites & Recent`, subsections `Pantry`,
+     `Favorites`, `Recent meals`, per-item `Re-log` buttons, Pantry custom-grams
+     input `Re-log grams for <name>`, and `Save to Favorites` buttons on day
+     entries, grouped cards, and Recent meals.
+   - **History & Trends** section (`<section>` with heading `History & Trends`):
+     `7 days` / `30 days` buttons (`aria-pressed`), `<svg role="img" aria-label="Calorie trend chart">`
+     and `7-day average` / `30-day average` text; **Weight log** inputs
+     `Check-in weight (kg)` (distinct from TDEE calculator's `Weight (kg)`),
+     `Check-in date`, `Weight note (optional)`, button `Log weight`, checkbox
+     `Auto-recalculate TDEE on weight check-in`, `<svg role="img" aria-label="Weight trend chart">`;
+     and **Export CSV** / **Export JSON** controls downloading from
+     `/api/export?format=csv|json`.
+
+#### Phase 4 tasks
+
+- [x] **P4-T1 Phase 4 database migration and persistence layer (Favorites, weight check-ins, and TDEE auto-recalc settings)** (AC-2, AC-11, AC-22, AC-23, AC-25, AC-26, AC-30)
+  - Add reversible SQL migrations `supabase/migrations/0004_phase4_up.sql`
+    and `supabase/migrations/0004_phase4_down.sql`:
+    - `public.favorite_meals` (`id`, `name`, `kind` `'single' | 'group'`,
+      `items jsonb` of frozen metric items, `created_at`, `updated_at`),
+      complementing `public.pantry_items` from `0003_phase3_up.sql`.
+    - `public.weight_checkins` (`id`, `local_date date unique not null`,
+      `weight_kg numeric not null check (weight_kg > 0)`, `note text`,
+      `created_at`, `updated_at`, index on `local_date`).
+    - Extend `public.settings` with `tdee_profile jsonb`,
+      `tdee_goal_selection jsonb`, and
+      `auto_recalc_tdee boolean not null default false`.
+  - Extend `src/lib/store.ts` with matching in-memory persistence and metric
+    validation for `FavoriteMeal` CRUD, `deletePantryItem`, `WeightCheckIn`
+    upsert/list/delete, `listAllEntries` (non-deleted), and backward-compatible
+    `AppSettings` normalization (never exposing `passcodeHash`).
+  - **Validation:** `npm run gate` (migration SQL content/reversibility tests,
+    store CRUD and metric validation unit tests); live SQL execution deferred
+    to `P4-MV-3` (U1).
+
+- [x] **P4-T2 Favorites/Pantry and Recent Meals logic and one-tap re-log Server Actions** (AC-2, AC-11, AC-17, AC-19, AC-22, AC-23, AC-24, AC-25)
+  - Create pure module `src/lib/favorites.ts` (relative `.ts` imports only):
+    - Derive Recent Meals (both single items and whole grouped meals by
+      `groupId`) ordered most-recently-logged first, deduplicated cleanly with
+      combined subtotals for groups.
+    - Build re-log entry payloads from a `PantryItem` (at `defaultServingGrams`
+      or custom grams via grams-first proportional scaling), a saved
+      `FavoriteMeal` (single or group), or a Recent Meal (single or group).
+    - Preserve frozen kcal/P/C/F/portion/assumption notes, apply the target
+      `localDate` (today or backdated), stamp a fresh `createdAt` at re-log
+      time, assign a fresh `groupId` for multi-item meals, and perform **zero
+      AI or web-search calls**.
+  - Add session-guarded (`requireSession()`) Server Actions in
+    `src/app/actions.ts` for listing Favorites/Pantry/Recents, saving a logged
+    single entry or grouped meal to Favorites, deleting Favorites/Pantry items,
+    and one-tap re-logging Pantry items, Favorites, or Recent Meals onto a
+    specified `localDate`.
+  - **Validation:** `npm run gate` (unit tests for frozen numbers, fresh
+    timestamps, fresh `groupId`, grams-first Pantry scaling, backdated target
+    snapshots, zero AI/fetch calls, and session guard checks).
+
+- [x] **P4-T3 7-day / 30-day calorie analytics, weight trend calculation, and optional automatic TDEE recalculation** (AC-2, AC-23, AC-24, AC-25, AC-26, AC-30)
+  - Create pure module `src/lib/trends.ts` (relative `.ts` imports only):
+    - `buildCalorieSeries` for 7-day and 30-day windows ending on an anchor
+      `localDate`: daily eaten kcal/macros paired with each date's historical
+      `TargetSnapshot` (AC-25), plus averages across logged days and the full
+      window.
+    - `buildWeightTrend` over metric `kg` check-ins ordered by `localDate`,
+      computing moving-average trend-line points and net `kg` delta.
+    - `recalculateTdeeForWeight` reusing `calculateTdee` + `goalFromSelection`
+      from `src/lib/tdee.ts`.
+  - Update `applyGoal` and add session-guarded Server Actions in
+    `src/app/actions.ts` to persist `tdeeProfile`/`tdeeGoalSelection`, toggle
+    `autoRecalcTdee`, log/delete weight check-ins, and serve the trends view.
+    When `autoRecalcTdee` is enabled and a latest weight check-in is saved,
+    recalculate and update today's snapshot via `setGoalForDate` without
+    rewriting any past day's snapshot (AC-25, AC-26, AC-30).
+  - **Validation:** `npm run gate` (unit tests for 7d/30d series, historical
+    snapshot preservation, average math, weight trend line, and opt-in auto
+    TDEE recalculation on vs off).
+
+- [x] **P4-T4 Gamification engine: logging streaks, weekly target-hit dots, and 7/14/30-day milestone badges** (AC-24, AC-25, AC-32; approved U2)
+  - Create pure module `src/lib/gamification.ts` (relative `.ts` imports only)
+    strictly implementing U2:
+    - Current logging streak (consecutive local dates with `>= 1` non-deleted
+      entry ending on today, or ending on yesterday when today has no entry
+      yet) and longest streak across history.
+    - Weekly target-hit dots (7 consecutive local calendar days) evaluating
+      each day's total against its frozen `TargetSnapshot`: `hit` when
+      `hasEntries` and `totalKcal <= target.kcal` (for `limit` goals) or
+      `totalKcal >= target.kcal` (for `surplus` / Bulking goals); `miss` when
+      entries fall outside target; `empty` when no entries exist.
+    - Milestone badges for 7-day, 14-day, and 30-day streaks (earned state and
+      progress), dynamically recomputed from current entries and snapshots so
+      backdated logs, edits, deletions, undos, and same-day goal changes always
+      yield consistent state without altering past snapshots.
+  - Attach computed gamification summary to `DayView` in `src/app/actions.ts`
+    so every home load and mutation reflects up-to-date streak, dots, and
+    badges.
+  - **Validation:** `npm run gate` (unit tests covering empty history, active
+    today streak, yesterday-preserved streak, gap break, backdated log filling
+    a gap and unlocking 7/14/30-day badges, deletion breaking streak/badge and
+    undo restoring it, limit vs Bulking `surplus` target-hit rules, same-day
+    goal change vs frozen past snapshots, and month/year/midnight date
+    boundaries).
+
+- [x] **P4-T5 Authenticated one-tap CSV and JSON data export endpoint** (AC-2, AC-3, AC-23, AC-27)
+  - Create pure module `src/lib/export.ts` (relative `.ts` imports only):
+    - `buildJsonExport` returning versioned metric JSON containing active
+      entries, target snapshots, pantry items, favorite meals, weight
+      check-ins, and strictly non-secret settings (explicitly excluding
+      `passcodeHash`, session tokens, and API keys).
+    - `buildCsvExport` returning RFC-4180 properly escaped CSV with metric
+      columns (`local_date,created_at,group_id,name,kcal,protein_g,carbs_g,fat_g,grams,quantity,unit,assumption_note`)
+      for active entries ordered chronologically.
+  - Implement Route Handler `src/app/api/export/route.ts` (consult
+    `node_modules/next/dist/docs/` before writing):
+    - Calls `validateSession()` first; returns `401` `UNAUTHORIZED` when
+      unauthenticated or cookie is bogus/revoked (AC-2).
+    - Supports `GET /api/export?format=csv` and `GET /api/export?format=json`
+      (`400` `VALIDATION_ERROR` otherwise), with `Content-Disposition:
+      attachment` and `Cache-Control: no-store`.
+  - **Validation:** `npm run gate` (CSV/JSON round-trip and secret-exclusion
+    unit tests) + `npm run test:e2e` (401 unauthenticated/bogus-cookie, 400
+    bad format, and 200 CSV/JSON attachment contract tests).
+
+- [x] **P4-T6 Favorites/Pantry and Recent Meals UI with one-tap re-logging** (AC-11, AC-17, AC-19, AC-22, AC-23, AC-24, AC-31)
+  - Add a clean, minimal **Favorites & Recent** panel in `src/app/Dashboard.tsx`
+    (respecting system/light/AMOLED dark theme and 412px mobile layout):
+    - Pantry list (items saved from Phase 3 label/barcode scans) with one-tap
+      **Re-log** at default serving grams, optional custom grams input
+      (grams-first scaling), and delete control.
+    - Saved Favorites (single items and grouped meals) with one-tap **Re-log**
+      onto the viewed/backdated date and remove control.
+    - Recent Meals (single items and whole grouped meals) with one-tap
+      **Re-log** and **Save to Favorites** actions; add **Save to Favorites**
+      controls to day-list entries and grouped meal cards.
+    - Re-logging refreshes the viewed day immediately with zero `/api/ai/*` or
+      `/api/barcode/*` requests.
+  - **Validation:** `npm run test:e2e` (Playwright flows for saving single &
+    grouped meals to Favorites, re-logging Pantry items at default and custom
+    grams, one-tap re-logging Recent single & grouped meals onto today and a
+    backdated date with fresh timestamps and zero AI network calls);
+    `P4-MV-1` mobile 412x915 visual check.
+
+- [x] **P4-T7 History, Trends, Weight Log, Export, and lightweight Gamification UI** (AC-23, AC-24, AC-25, AC-26, AC-27, AC-30, AC-31, AC-32)
+  - Add lightweight, uncluttered gamification UI near the home hero in
+    `src/app/Dashboard.tsx`: daily logging streak counter, 7-day weekly
+    target-hit dots (accessible labels/status for hit/miss/empty), and
+    7/14/30-day milestone badges.
+  - Add **History & Trends** section in `src/app/Dashboard.tsx`:
+    - 7-day and 30-day toggleable SVG calorie chart (eaten vs historical
+      target) and calorie averages.
+    - Body-weight check-in form (`kg`, date, optional note), check-in list
+      with delete, SVG weight trend line, and opt-in **Auto-recalculate TDEE
+      on weight check-in** toggle wired to the saved TDEE profile/selection
+      (updated when setting a goal in `TdeeCalculator`).
+    - One-tap **Export CSV** and **Export JSON** controls downloading from
+      `/api/export?format=csv|json`.
+  - **Validation:** `npm run test:e2e` (Playwright flows covering seeded
+    multi-day history, backdated edits recomputing streaks/dots/badges, 7d/30d
+    chart and average switching, weight check-in + trend + opt-in auto TDEE
+    recalculation preserving past snapshots, and CSV/JSON export downloads);
+    `P4-MV-1` and `P4-MV-2` manual checks.
+
+- [x] **P4-T8 Phase 4 regression gate, secrets audit, and run documentation** (AC-2, AC-3, AC-22, AC-26, AC-27, AC-32)
+  - Update `README.md` with Phase 4 documentation (Favorites/Pantry & Recent
+    Meals re-logging, 7/30-day trends & weight check-ins with optional TDEE
+    recalculation, CSV/JSON export, U2 streak/target-hit definitions, and
+    `0004_phase4_up/down.sql` migration + rollback).
+  - Run full automated validation (`npm run gate`, `npm run test:e2e`) and
+    verify `.next/static/` secrets grep and export secret-exclusion checks
+    pass with zero Phase 1–4 regressions.
+  - **Validation:** `npm run gate`, `npm run test:e2e`, `.next/static/`
+    secrets grep clean.
+
+#### Phase 4 manual validation
+
+- **P4-MV-1 (P4-T6/T7, AC-22/AC-26/AC-31/AC-32):** On a 412x915 viewport
+  (mobile emulation or device) in both light and AMOLED true-black dark mode,
+  verify the streak counter, weekly target-hit dots, milestone badges,
+  Favorites/Pantry/Recent one-tap re-log panel, 7d/30d calorie charts, and
+  weight trend render cleanly without clutter or horizontal scrolling
+  (`scrollWidth === innerWidth`).
+- **P4-MV-2 (P4-T5/T7, AC-27):** Download both the CSV and JSON exports from
+  a seeded multi-day session; open the CSV in a spreadsheet/CSV parser and
+  inspect the JSON text to verify metric units, intact entries/groups/weights/
+  favorites/snapshots, and zero secret/passcodeHash fields.
+- **P4-MV-3 (P4-T1, U1):** Once Postgres/Supabase is provisioned, apply
+  `0004_phase4_up.sql` then `0004_phase4_down.sql` (plus
+  `npx supabase db lint && npx supabase db reset`) and verify
+  `favorite_meals`, `weight_checkins`, and `settings` column creation and
+  clean rollback.
+
+#### Phase 4 rollback
+
+- **Application:** promote the previous Vercel deployment (or `git revert`
+  the Phase 4 commits). Phases 1–3 logging (manual, AI text, photo, barcode,
+  voice) remain independent of Phase 4 history/favorites/trends/gamification.
+- **Database:** run `supabase/migrations/0004_phase4_down.sql` to drop
+  `public.favorite_meals`, `public.weight_checkins`, and the Phase 4
+  `settings` columns (`tdee_profile`, `tdee_goal_selection`,
+  `auto_recalc_tdee`); existing `entries`, `entry_groups`, `target_snapshots`,
+  `sessions`, `pantry_items`, and `settings` data remain intact.
 
 ### Phase 3 — Photo, barcode, and voice capture (completed and verified 2026-12-18, commit `bb73aaf`)
 

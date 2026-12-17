@@ -10,6 +10,7 @@
 
 import { randomUUID } from "node:crypto";
 import { shiftLocalDate, type TargetSnapshot } from "./dates.ts";
+import type { GoalSelection, TdeeProfile } from "./tdee.ts";
 
 export interface FoodEntry {
   id: string;
@@ -45,6 +46,9 @@ export interface AppSettings {
   theme: "system" | "light" | "dark";
   goal: (Omit<TargetSnapshot, "date"> & { proteinG: number }) | null;
   manualGoal: { kcal: number; proteinG: number; carbsG: number; fatG: number } | null;
+  tdeeProfile: TdeeProfile | null;
+  tdeeGoalSelection: GoalSelection | null;
+  autoRecalcTdee: boolean;
   passcodeHash: string | null;
 }
 
@@ -82,12 +86,49 @@ export interface PantryItemInput {
   assumptionNote?: string | null;
 }
 
+export interface FavoriteMealItem {
+  name: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  grams: number | null;
+  quantity: number | null;
+  unit: string | null;
+  assumptionNote: string | null;
+}
+
+export interface FavoriteMeal {
+  id: string;
+  name: string;
+  kind: "single" | "group";
+  items: FavoriteMealItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FavoriteMealInput {
+  name: string;
+  items: Array<Partial<Omit<FavoriteMealItem, "name">> & { name: string }>;
+}
+
+export interface WeightCheckIn {
+  id: string;
+  localDate: string;
+  weightKg: number;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface StoreShape {
   entries: FoodEntry[];
   snapshots: TargetSnapshot[];
   sessions: Map<string, SessionRecord>;
   settings: AppSettings;
   pantryItems: PantryItem[];
+  favoriteMeals: FavoriteMeal[];
+  weightCheckIns: WeightCheckIn[];
 }
 
 const globalForStore = globalThis as unknown as { __calorieStore?: StoreShape };
@@ -113,6 +154,9 @@ function defaultSettings(): AppSettings {
       kind: "limit",
     },
     manualGoal: null,
+    tdeeProfile: null,
+    tdeeGoalSelection: null,
+    autoRecalcTdee: false,
     passcodeHash: null,
   };
 }
@@ -125,10 +169,14 @@ export function getStore(): StoreShape {
       sessions: new Map(),
       settings: defaultSettings(),
       pantryItems: [],
+      favoriteMeals: [],
+      weightCheckIns: [],
     };
   }
   const store = globalForStore.__calorieStore;
   if (!Array.isArray(store.pantryItems)) store.pantryItems = [];
+  if (!Array.isArray(store.favoriteMeals)) store.favoriteMeals = [];
+  if (!Array.isArray(store.weightCheckIns)) store.weightCheckIns = [];
   return store;
 }
 
@@ -273,13 +321,16 @@ export function getSettings(): AppSettings {
   if (!settings.aiSettings) {
     settings.aiSettings = { primaryProvider: null, opencodeGoModel: "", openrouterModel: "" };
   }
+  if (settings.tdeeProfile === undefined) settings.tdeeProfile = null;
+  if (settings.tdeeGoalSelection === undefined) settings.tdeeGoalSelection = null;
+  if (typeof settings.autoRecalcTdee !== "boolean") settings.autoRecalcTdee = false;
   return settings;
 }
 
 export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   const settings = getStore().settings;
   Object.assign(settings, patch);
-  return settings;
+  return getSettings();
 }
 
 // Sets (or replaces) the snapshot for `localDate` and the current goal.
@@ -395,4 +446,159 @@ export function findPantryItemByBarcode(barcode: string): PantryItem | null {
   const needle = barcode.trim();
   if (!needle) return null;
   return getStore().pantryItems.find((item) => item.barcode === needle) ?? null;
+}
+
+
+// Phase 4 Favorites, weight check-ins, and full chronological entry listing
+// (P4-T1, AC-11/AC-22/AC-23/AC-26).
+function favoriteNumber(value: unknown, field: string, positive = false): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`Favorite field "${field}" must be a finite number.`);
+  }
+  if (positive ? value <= 0 : value < 0) {
+    throw new Error(`Favorite field "${field}" must be ${positive ? "positive" : "non-negative"}.`);
+  }
+  return value;
+}
+
+function normalizeFavoriteItem(raw: FavoriteMealInput["items"][number]): FavoriteMealItem {
+  const name = typeof raw?.name === "string" ? raw.name.trim() : "";
+  if (!name) throw new Error("Favorite item name must be non-empty.");
+  const grams =
+    raw.grams === null || raw.grams === undefined
+      ? null
+      : favoriteNumber(raw.grams, "grams", true);
+  const quantity =
+    raw.quantity === null || raw.quantity === undefined
+      ? null
+      : favoriteNumber(raw.quantity, "quantity", true);
+  const unit =
+    typeof raw.unit === "string" && raw.unit.trim() ? raw.unit.trim() : null;
+  const assumptionNote =
+    typeof raw.assumptionNote === "string" && raw.assumptionNote.trim()
+      ? raw.assumptionNote.trim()
+      : null;
+  return {
+    name,
+    kcal: favoriteNumber(raw.kcal ?? 0, "kcal"),
+    proteinG: favoriteNumber(raw.proteinG ?? 0, "proteinG"),
+    carbsG: favoriteNumber(raw.carbsG ?? 0, "carbsG"),
+    fatG: favoriteNumber(raw.fatG ?? 0, "fatG"),
+    grams,
+    quantity,
+    unit,
+    assumptionNote,
+  };
+}
+
+export function saveFavoriteMeal(input: FavoriteMealInput): FavoriteMeal {
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
+  if (!name) throw new Error("Favorite name must be non-empty.");
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    throw new Error("Favorite must contain at least one item.");
+  }
+  const items = input.items.map(normalizeFavoriteItem);
+  const now = new Date().toISOString();
+  const favorite: FavoriteMeal = {
+    id: newId(),
+    name,
+    kind: items.length > 1 ? "group" : "single",
+    items,
+    createdAt: now,
+    updatedAt: now,
+  };
+  getStore().favoriteMeals.push(favorite);
+  return favorite;
+}
+
+export function listFavoriteMeals(): FavoriteMeal[] {
+  return [...getStore().favoriteMeals].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+}
+
+export function deleteFavoriteMeal(id: string): boolean {
+  const store = getStore();
+  const idx = store.favoriteMeals.findIndex((f) => f.id === id);
+  if (idx < 0) return false;
+  store.favoriteMeals.splice(idx, 1);
+  return true;
+}
+
+export function deletePantryItem(id: string): boolean {
+  const store = getStore();
+  const idx = store.pantryItems.findIndex((item) => item.id === id);
+  if (idx < 0) return false;
+  store.pantryItems.splice(idx, 1);
+  return true;
+}
+
+function isValidLocalDate(localDate: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) return false;
+  const [y, m, d] = localDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function saveWeightCheckIn(input: {
+  localDate: string;
+  weightKg: number;
+  note?: string | null;
+}): WeightCheckIn {
+  const localDate = typeof input.localDate === "string" ? input.localDate : "";
+  if (!isValidLocalDate(localDate)) {
+    throw new Error("Weight check-in localDate must be a valid YYYY-MM-DD date.");
+  }
+  if (typeof input.weightKg !== "number" || !Number.isFinite(input.weightKg) || input.weightKg <= 0) {
+    throw new Error("Weight check-in weightKg must be a positive number.");
+  }
+  const note =
+    typeof input.note === "string" && input.note.trim() ? input.note.trim() : null;
+  const store = getStore();
+  const now = new Date().toISOString();
+  const existing = store.weightCheckIns.find((w) => w.localDate === localDate);
+  if (existing) {
+    existing.weightKg = input.weightKg;
+    existing.note = note;
+    existing.updatedAt = now;
+    return existing;
+  }
+  const record: WeightCheckIn = {
+    id: newId(),
+    localDate,
+    weightKg: input.weightKg,
+    note,
+    createdAt: now,
+    updatedAt: now,
+  };
+  store.weightCheckIns.push(record);
+  return record;
+}
+
+export function listWeightCheckIns(): WeightCheckIn[] {
+  return [...getStore().weightCheckIns].sort((a, b) =>
+    a.localDate.localeCompare(b.localDate),
+  );
+}
+
+export function deleteWeightCheckIn(id: string): boolean {
+  const store = getStore();
+  const idx = store.weightCheckIns.findIndex((w) => w.id === id);
+  if (idx < 0) return false;
+  store.weightCheckIns.splice(idx, 1);
+  return true;
+}
+
+export function listAllEntries(): FoodEntry[] {
+  return getStore()
+    .entries.filter((e) => !e.deletedAt)
+    .sort(
+      (a, b) =>
+        a.localDate.localeCompare(b.localDate) ||
+        a.createdAt.localeCompare(b.createdAt),
+    );
 }
