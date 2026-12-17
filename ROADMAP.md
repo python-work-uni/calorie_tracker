@@ -126,22 +126,34 @@ server transcription.
   meal photos, multiple photos plus a text note, save-to-Favorites/Pantry
   capture point (AC-11); per-field unreadable/low-confidence flags in
   Preview & Confirm (AC-34).
-- Barcode scanning via a cross-browser JS decoder selected by a spike on
-  Firefox Android (frame-rate, low-light, damaged codes);
-  Open Food Facts, then Tavily, then label-photo prompt; per-100g display
-  plus grams prompt into Preview & Confirm (AC-12).
+- Favorites/Pantry Phase 3 schema (AC-11 / AC-22 boundary, approved
+  2026-12-18): saving a scanned packaged product stores its per-100g
+  nutrition (`kcal_per_100g`, `protein_per_100g`, `carbs_per_100g`,
+  `fat_per_100g`), `default_serving_grams`, and optional `barcode` (plus
+  name, optional brand, and source/assumption note) so Phase 4 can support
+  both one-tap re-log at the default serving and grams-first scaling.
+- Barcode scanning via the `barcode-detector` WASM ponyfill backed by
+  `zxing-wasm` (approved 2026-12-18 under U4) plus a manual barcode-entry
+  fallback; Open Food Facts, then Tavily, then label-photo prompt; per-100g
+  display plus grams prompt into Preview & Confirm (AC-12).
 - Voice: in-app recording, server transcription via OpenRouter audio model
   (default `xiaomi/mimo-v2.6-flash`), editable transcript into the text
-  path, recording retained on transcription failure (AC-13, AC-34).
-- Golden set of Australian nutrition-label photos: printed label fields
-  (per-100g kcal after kJ conversion, P/C/F) must match exactly before
-  defaults are trusted (Q-016 consequence; tolerance decision U3).
+  path, 1 automatic retry on transcription failure then Retry UI with
+  recording retained in memory (AC-13, AC-34).
+- Golden set of Australian nutrition-label and meal photos following Phase
+  2's opt-in script pattern (`npm run eval:golden:phase3`), gated on
+  user-supplied photos and U1 keys (tolerances approved 2026-12-18 under U3).
 
 ### Dependencies and risks
 
-- Barcode decoder library is Unresolved decision U4; the spike outcome may
-  affect bundle size and camera UX.
-- Photo upload size/count and timeout budgets are Unresolved decision U5.
+- U3 (Phase 3 tolerances & opt-in harness), U4 (`barcode-detector` /
+  `zxing-wasm` + manual fallback), U5 (photo/voice/timeout budgets), and
+  the AC-11/AC-22 Favorites/Pantry schema were approved 2026-12-18.
+- Physical Samsung Galaxy S26 Plus Firefox Android camera testing
+  (frame-rate, low light, damaged barcodes) and live golden-set grading
+  require the user's device and U1 keys; they are deferred to manual /
+  Phase 5 validation while automated suites run offline with mocked
+  providers and fixtures.
 
 ### Exit criteria
 
@@ -275,20 +287,41 @@ Recorded rather than guessed; each blocks only its named phase task(s).
   explicit user-supplied values (AC-9); ±10% kcal and ±15% macros (or ±2g
   when <15g) for search-backed branded Australian items; ±15% kcal and
   ±20% macros (or ±3g when <15g) for generic whole foods/meals against
-  AUSNUT reference values.
-- **U4 Barcode decoder library (Phase 3):** selection and Firefox Android
-  camera performance (frame-rate, low light, damaged barcodes) are a spike
-  task outcome, not a decision in this plan.
-- **U5 Usage guardrails and budgets (Phases 2-5):** photo size/count
-  limits remain unset until Phase 3 is detailed. **Phase 2 numeric budgets
-  approved 2026-12-15:** Tavily search timeout 6s (max 5 results);
+  AUSNUT reference values. **Phase 3 targets approved 2026-12-18 (to be
+  encoded in `/acceptance`):** Australian nutrition-label photos allow
+  standard rounding only (±1 kcal after `kJ / 4.184` conversion and ±0.1g
+  per-100g P/C/F macros); general meal photos target ±20% kcal and ±25%
+  macros (or ±4g when <15g); live golden-set evaluation follows Phase 2's
+  opt-in script pattern (`npm run eval:golden:phase3`) gated on
+  user-supplied label/meal photos and U1 keys, while automated suites run
+  offline against mocked provider transports and fixtures.
+- **U4 Barcode decoder library (Phase 3) — approved 2026-12-18:** use the
+  cross-browser `barcode-detector` WASM ponyfill backed by `zxing-wasm`
+  (never relying on Firefox-missing native `BarcodeDetector`) plus a manual
+  barcode-entry fallback (and still-image fallback if camera access is
+  denied). Physical Samsung Galaxy S26 Plus Firefox Android camera
+  benchmarking (frame-rate, low light, damaged barcodes) is deferred to
+  manual / Phase 5 device validation.
+- **U5 Usage guardrails and budgets (Phases 2-5):** **Phase 2 numeric
+  budgets approved 2026-12-15:** Tavily search timeout 6s (max 5 results);
   Firecrawl selective scrape timeout 8s (max 1 URL per request, only when
   Tavily snippets lack complete nutrition figures, truncated to 4,000
   chars); AI provider timeout 15s primary + 15s single fallback retry
   (route `maxDuration = 60` on Vercel); max 1,000 chars per text/correction
   prompt; max 20 items per AI response; in-app soft rate limit of 20 AI
   requests/minute per session (monthly spend caps enforced at provider
-  dashboards).
+  dashboards). **Phase 3 numeric budgets approved 2026-12-18:** max 4
+  photos per submission with client-side resize/JPEG compression to
+  <=1600px long edge and <=1 MB per photo (<=3.5 MB total payload, staying
+  under Vercel's 4.5 MB body limit); max 60s / <=3.5 MB audio recording
+  (`webm`/`mp4`/`ogg`); 20s primary + 20s single fallback retry for vision
+  estimation (within Vercel `maxDuration = 60`); 6s timeout for Open Food
+  Facts barcode lookup falling back to Tavily (6s timeout); 20s timeout for
+  OpenRouter transcription with 1 automatic retry on failure (within
+  `maxDuration = 60`), then surface Retry while keeping the in-memory
+  recording (and manual typing available); all Phase 3 AI/vision,
+  transcription, and Tavily-backed barcode routes share the existing 20
+  req/min/session soft rate limit.
 - **U6 PWA installability specifics (Phases 1 and 5):** manifest/display
   behaviour differences across Firefox Android, Chrome, and Brave are
   verified on device; Phase 1 ships the standard manifest and Phase 5
