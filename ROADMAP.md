@@ -112,7 +112,12 @@ for `/acceptance`).
 - Manual: live-provider checks against the golden set; latency spot-check
   on the S26 Plus over the user's connection.
 
-## Phase 3: Photo, barcode, and voice capture
+## Phase 3: Photo, barcode, and voice capture [DONE]
+
+Status: **Completed** — verified `PASS` at commit `bb73aaf` (2026-12-18;
+verification report: `.pipeline/verify-bb73aaf.md`). Verified acceptance
+criteria: AC-2, AC-3, AC-5, AC-8, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16,
+AC-17, AC-22, AC-23, AC-24, AC-33, AC-34.
 
 ### Outcome
 
@@ -143,6 +148,12 @@ server transcription.
 - Golden set of Australian nutrition-label and meal photos following Phase
   2's opt-in script pattern (`npm run eval:golden:phase3`), gated on
   user-supplied photos and U1 keys (tolerances approved 2026-12-18 under U3).
+
+Completed and archived in `TASKS.md` (`P3-T1`–`P3-T9`, verified `PASS` at
+commit `bb73aaf` on 2026-12-18; see `.pipeline/verify-bb73aaf.md`). Deferred
+manual/Phase 5 residuals (`P3-MV-2` live golden-set grading, `P3-MV-3` live
+Postgres migration execution, `P3-MV-4` physical Samsung Galaxy S26 Plus
+Firefox/Chrome/Brave device checks) remain tracked in `TASKS.md`.
 
 ### Dependencies and risks
 

@@ -1,9 +1,9 @@
 # Project tasks
 
-Current phase: **Phase 3: Photo, barcode, and voice capture** (implemented
-2026-12-18, pending `/verify`). Phases 4–5 remain outlined in
-`ROADMAP.md`; completed Phases 1–2 (including Phase 2 reference contracts
-below and deferred residuals) remain recorded under `## Completed`.
+Current phase: **(none — ready for next phase: Phase 4: History, favourites,
+trends, and gamification)**. Phases 4–5 remain outlined in `ROADMAP.md`;
+completed Phases 1–3 (including Phase 2–3 reference contracts below and
+deferred manual/Phase 5 residuals) are recorded under `## Completed`.
 Tasks are marked complete during `/implement`, only after their cited
 acceptance criteria and required validation pass.
 
@@ -238,11 +238,7 @@ Implementation note (2026-12-15, authorized by the user during `/implement`): th
   `settings.ai_settings`; existing `entries`, `entry_groups`,
   `target_snapshots`, `sessions`, and `food_defaults` are unaffected.
 
-## Current phase
-
-### Phase 3: Photo, barcode, and voice capture
-
-#### Approved Phase 3 decisions (2026-12-18, from `ROADMAP.md`)
+## Approved Phase 3 decisions (2026-12-18, from `ROADMAP.md`)
 
 1. **U3 — Phase 3 golden-set tolerances and harness:**
    - Australian nutrition-label photos (AC-11, AC-23): standard rounding only
@@ -292,7 +288,7 @@ Implementation note (2026-12-15, authorized by the user during `/implement`): th
    routes, Server Actions, or config, consult the installed docs under
    `node_modules/next/dist/docs/` for this Next.js version.
 
-#### Phase 3 validation commands
+## Phase 3 validation commands
 
 ```bash
 npm ci
@@ -303,12 +299,7 @@ npm run eval:golden:phase3      # opt-in live golden-set run (requires user-supp
 npx supabase db lint && npx supabase db reset   # once Postgres/Supabase is provisioned (U1)
 ```
 
-#### Phase 3 tasks
-
-All Phase 3 tasks are complete and moved to `## Completed` (see the Phase 3
-entry there).
-
-#### Phase 3 acceptance tests (encoded at `/acceptance`, 2026-12-18)
+## Phase 3 acceptance tests (encoded at `/acceptance`, 2026-12-18)
 
 Red-by-design tests (run: `npm test` for `tests/phase3-*.test.mjs`,
 `npm run test:e2e` for `e2e/phase3.spec.ts`). Initial run: `npm test` 84
@@ -325,7 +316,7 @@ matching "Phase 3 acceptance criteria (refined)" subsection (`P3-AC-1` to
 `P3-AC-10`); global `AC-1` to `AC-35` and Phase 2 `P2-AC-1` to `P2-AC-10`
 remain unchanged.
 
-##### Criterion-to-test mapping
+### Criterion-to-test mapping (Phase 3)
 
 | Global AC / budget | P3 task(s) | Automated test(s) | Manual |
 |---|---|---|---|
@@ -349,7 +340,7 @@ remain unchanged.
 | U4 (`barcode-detector` WASM ponyfill) | P3-T7 | `tests/phase3-barcode.test.mjs` dependency & decoder static checks | P3-MV-4 |
 | U5 budgets (4 photos, <=1600px, <=1 MB/photo, <=3.5 MB total, 20s vision/voice, 6s barcode, 60s/3.5 MB audio, 20/min shared rate limit, `maxDuration = 60`) | P3-T1, P3-T2, P3-T4, P3-T5 | `tests/phase3-vision.test.mjs` payload caps, resize math, 20s timeout, shared rate limit; `tests/phase3-barcode.test.mjs` 6s AbortSignal & shared rate limit; `tests/phase3-voice.test.mjs` 60s/3.5 MB/MIME caps & shared rate limit; `tests/phase3-pantry-routes-golden.test.mjs` `maxDuration = 60`; `e2e/phase3.spec.ts` 400 over-limit route tests | P3-MV-2 |
 
-##### Contracts and assumptions adopted at `/acceptance`
+### Contracts and assumptions adopted at `/acceptance` (Phase 3)
 
 Where P3-T1 to P3-T9 left signatures/shapes unnamed, the tests nominate the
 following; `/implement` builds to them (amend `SPEC.md` + this section
@@ -455,7 +446,7 @@ together if a different shape is chosen):
      ±25% macros or ±4g <15g); `scripts/eval-phase3-golden.mjs` is wired to
      `"eval:golden:phase3"` in `package.json` with zero secrets.
 
-#### Phase 3 manual validation
+## Phase 3 manual validation
 
 - **P3-MV-1 (P3-T6/T7/T8, AC-8):** On a 412x915 viewport (mobile emulation
   or device), verify Photo, Barcode, and Voice buttons are all enabled in
@@ -479,7 +470,7 @@ together if a different shape is chosen):
   recording + transcription + phone-keyboard dictation. Deferred to device
   pass / Phase 5 when hardware is unavailable.
 
-#### Phase 3 rollback
+## Phase 3 rollback
 
 - **Application:** promote the previous Vercel deployment (or `git revert`
   the Phase 3 commits). Phase 1 manual logging and Phase 2 AI text logging,
@@ -488,32 +479,48 @@ together if a different shape is chosen):
   `public.pantry_items`; existing `entries`, `entry_groups`,
   `target_snapshots`, `sessions`, and `settings` are unaffected.
 
+## Current phase
+
+(none — ready for next phase)
+
 ## Completed
 
-### Phase 3 — Photo, barcode, and voice capture (implemented 2026-12-18, pending `/verify`)
+### Phase 3 — Photo, barcode, and voice capture (completed and verified 2026-12-18, commit `bb73aaf`)
 
-Implemented P3-T1 to P3-T9 (`src/lib/ai/config.ts`, `client.ts`, `vision-prompts.ts`,
-`vision-schema.ts`, `transcribe.ts`, `src/lib/media/image-compress.ts`,
-`src/lib/barcode/lookup.ts`, `decoder.ts`, `src/lib/store.ts` Pantry helpers,
-`savePantryItemAction`, `/api/ai/photo`, `/api/barcode/lookup`,
-`/api/ai/transcribe`, `0003_phase3_up/down.sql`, Dashboard Photo/Barcode/Voice
-panels + Preview & Confirm extensions, golden manifest + opt-in
-`npm run eval:golden:phase3`, README Phase 3 docs). Evidence at implementation:
-`npm run gate` PASS (lint + typecheck + 84/84 unit tests including all 28 Phase 3
-acceptance tests + production build), `npm run test:e2e` 29/29 PASS (Phase 1: 9,
-Phase 2: 11, Phase 3: 9) with e2e serialized (`workers: 1`) so the shared
-dev-server store cannot race across test files, `.next/static/` secrets grep
-clean. `npm run eval:golden:phase3` exits 1 with instructions and calls nothing
-when photos/keys are absent. **Deferred residuals — never recorded as passed:**
-P3-MV-2 live `eval:golden:phase3` grading (no user photos/live keys at
-`/implement` time), P3-MV-3 live `0003_phase3_up/down.sql` execution + `supabase
-db lint`/`db reset` (no Postgres provisioned; automated file-content test only),
-P3-MV-4 physical Samsung Galaxy S26 Plus Firefox Android camera-barcode/voice
-checks deferred to Phase 5; P3-MV-1 controls exercised in the offline Playwright
-flows (no separate 412x915 emulation recorded).
+Verified `PASS` at commit `bb73aaf` (2026-12-18; verification report:
+`.pipeline/verify-bb73aaf.md`). Verified acceptance criteria: AC-2, AC-3,
+AC-5, AC-8, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-22, AC-23,
+AC-24, AC-33, AC-34. Implemented P3-T1 to P3-T9 (`src/lib/ai/config.ts`,
+`client.ts`, `vision-prompts.ts`, `vision-schema.ts`, `transcribe.ts`,
+`src/lib/media/image-compress.ts`, `src/lib/barcode/lookup.ts`, `decoder.ts`,
+`src/lib/store.ts` Pantry helpers, `savePantryItemAction`, `/api/ai/photo`,
+`/api/barcode/lookup`, `/api/ai/transcribe`, `0003_phase3_up/down.sql`,
+Dashboard Photo/Barcode/Voice panels + Preview & Confirm extensions, golden
+manifest + opt-in `npm run eval:golden:phase3`, README Phase 3 docs).
+Verified evidence at `bb73aaf`: `npm run gate` PASS (`npm run lint` 0 errors,
+`npm run typecheck` 0 errors, `npm test` 90/90 passed including all Phase 3
+acceptance and verify-fix tests, `npm run build` clean), `npm run test:e2e`
+31/31 PASS (Phase 1: 9, Phase 2: 11, Phase 3: 11), `.next/static/` secrets
+grep clean and `src/` static audit clean (zero `SpeechRecognition`/
+`webkitSpeechRecognition`, zero native `BarcodeDetector`, zero `NEXT_PUBLIC_`
+or API-key references in client code), `npm run eval:golden:phase3` opt-in
+guard exits 1 without calling providers when photos/keys are absent, and
+production `next start` + 412x915 Playwright probe PASS (`P3-MV-1`: `/` 307
+and `/api/ai/photo`, `/api/barcode/lookup`, `/api/ai/transcribe` 401
+unauthenticated and 401 after logout revocation; production login sets
+`Max-Age=15552000; Secure; HttpOnly; SameSite=lax` and rejects dev fallback;
+all bottom thumb-zone controls visible with `scrollWidth === innerWidth === 412`
+across home, photo-label, photo-meal, and barcode panels). **Deferred
+residuals — never recorded as passed:** P3-MV-2 live `eval:golden:phase3`
+grading (no user photos/live keys at `/implement`/`/verify` time), P3-MV-3
+live `0003_phase3_up/down.sql` execution + `supabase db lint`/`db reset` (no
+Postgres provisioned; automated file-content test only), and P3-MV-4 physical
+Samsung Galaxy S26 Plus Firefox/Chrome/Brave camera-barcode/voice checks
+deferred to Phase 5.
 
 - [x] **P3-T1 Vision estimation client extension, prompts, and label/meal
-  schema** (AC-3, AC-5, AC-11, AC-14, AC-15, AC-16, AC-23, AC-34; U3, U5):
+  schema** (AC-3, AC-5, AC-11, AC-14, AC-15, AC-16, AC-23, AC-34; U3, U5;
+  verified commit `bb73aaf`):
   `visionTimeoutMs: 20000` + 20s fallback retry, shared 20/min/session soft
   rate limit, multimodal `callAiStructured`, label/meal prompts with Australia,
   `kJ / 4.184`, My Food Defaults/extraRules, U5 payload validation, per-100g
@@ -521,53 +528,59 @@ flows (no separate 412x915 emulation recorded).
   1..20 metric meal item validation.
 - [x] **P3-T2 Authenticated photo estimation API route and client-side image
   compression** (AC-2, AC-3, AC-5, AC-11, AC-14, AC-15, AC-16, AC-23, AC-34;
-  U5): `/api/ai/photo` `maxDuration = 60` session-first 401/400/429/502 with
-  zero persistence; browser image resize to <=1600px / <=1 MB each / <=3.5 MB
-  total with decode fallback; route-contract e2e coverage.
+  U5; verified commit `bb73aaf`): `/api/ai/photo` `maxDuration = 60`
+  session-first 401/400/429/502 with zero persistence; browser image resize to
+  <=1600px / <=1 MB each / <=3.5 MB total with decode fallback; route-contract
+  e2e coverage.
 - [x] **P3-T3 Favorites/Pantry persistence schema, migration, and save action**
-  (AC-2, AC-11, AC-12, AC-22, AC-23): `0003_phase3_up/down.sql` for
-  `public.pantry_items` with checks + barcode index, `savePantryItem`/
-  `listPantryItems`/`findPantryItemByBarcode` upsert/validation, and
-  session-guarded `savePantryItemAction`; live SQL execution deferred to
-  P3-MV-3.
+  (AC-2, AC-11, AC-12, AC-22, AC-23; verified commit `bb73aaf`):
+  `0003_phase3_up/down.sql` for `public.pantry_items` with checks + barcode
+  index, `savePantryItem`/`listPantryItems`/`findPantryItemByBarcode`
+  upsert/validation, and session-guarded `savePantryItemAction`; live SQL
+  execution deferred to P3-MV-3.
 - [x] **P3-T4 Barcode lookup pipeline and API route** (AC-2, AC-3, AC-12,
-  AC-15, AC-23, AC-33, AC-34; U5): `normalizeBarcode`, OFF first (6s signal,
-  kJ/4.184), Tavily fallback (6s signal, shared rate limit, server-only key),
-  double-miss `suggestLabelPhoto: true` with no invented numbers, per-100g
-  scaling helper, and `/api/barcode/lookup` session-first 401/400/429/502.
+  AC-15, AC-23, AC-33, AC-34; U5; verified commit `bb73aaf`):
+  `normalizeBarcode`, OFF first (6s signal, kJ/4.184), Tavily fallback (6s
+  signal, shared rate limit, server-only key), double-miss
+  `suggestLabelPhoto: true` with no invented numbers, per-100g scaling helper,
+  and `/api/barcode/lookup` session-first 401/400/429/502.
 - [x] **P3-T5 Voice transcription pipeline and API route** (AC-2, AC-3, AC-5,
-  AC-13, AC-34; U5, Q-017): `resolveTranscriptionConfig` default
-  `xiaomi/mimo-v2.6-flash` + `TRANSCRIPTION_MODEL` override, audio
-  MIME/3.5 MB/60s validation, one automatic retry at 20s per attempt, shared
-  rate limit, typed `TRANSCRIPTION_FAILED` with no key leak, and
-  `/api/ai/transcribe` session-first 401/400/429/502.
+  AC-13, AC-34; U5, Q-017; verified commit `bb73aaf`):
+  `resolveTranscriptionConfig` default `xiaomi/mimo-v2.6-flash` +
+  `TRANSCRIPTION_MODEL` override, audio MIME/3.5 MB/60s validation, one
+  automatic retry at 20s per attempt, shared rate limit, typed
+  `TRANSCRIPTION_FAILED` with no key leak, and `/api/ai/transcribe`
+  session-first 401/400/429/502.
 - [x] **P3-T6 Photo capture UI, multi-photo + note composer, and Preview &
   Confirm unreadable-field + Pantry integration** (AC-8, AC-11, AC-14,
-  AC-15, AC-16, AC-17, AC-22, AC-23, AC-24, AC-34; U5): enabled Photo panel
-  with Nutrition label/Meal photo(s), thumbnails/remove, grams/note,
-  Preview & Confirm flagged-field warnings + manual fill blocking + Retake
-  photo, Save to Favorites/Pantry, and failure Retry/Enter manually preserving
-  inputs; e2e label/meal/unreadable/failure flows PASS.
+  AC-15, AC-16, AC-17, AC-22, AC-23, AC-24, AC-34; U5; verified commit
+  `bb73aaf`): enabled Photo panel with Nutrition label/Meal photo(s),
+  thumbnails/remove, grams/note, Preview & Confirm flagged-field warnings +
+  manual fill blocking + Retake photo, Save to Favorites/Pantry, and failure
+  Retry/Enter manually preserving inputs; e2e label/meal/unreadable/failure
+  flows PASS.
 - [x] **P3-T7 Cross-browser WASM barcode scanner UI and grams-to-Preview flow**
-  (AC-8, AC-11, AC-12, AC-14, AC-15, AC-22, AC-23, AC-24, AC-33, AC-34; U4):
-  `barcode-detector` ponyfill dependency + `decoder.ts` with zero native
-  `BarcodeDetector`, enabled Barcode panel with manual entry, image upload
-  decode, OFF/Tavily result summary + grams + Preview & Confirm + Pantry,
-  backdated save, and double-miss one-tap Photograph nutrition label;
-  physical-device camera benchmarking deferred to P3-MV-4.
+  (AC-8, AC-11, AC-12, AC-14, AC-15, AC-22, AC-23, AC-24, AC-33, AC-34; U4;
+  verified commit `bb73aaf`): `barcode-detector` ponyfill dependency +
+  `decoder.ts` with zero native `BarcodeDetector`, enabled Barcode panel with
+  live camera scan, manual entry, image upload decode, OFF/Tavily result
+  summary + grams + Preview & Confirm + Pantry, backdated save, and double-miss
+  one-tap Photograph nutrition label; physical-device camera benchmarking
+  deferred to P3-MV-4.
 - [x] **P3-T8 In-app voice recording UI and editable transcript flow** (AC-8,
-  AC-13, AC-14, AC-34; U5, Q-017): enabled Voice button with `MediaRecorder`,
-  60s auto-stop/elapsed timer/3.5 MB guard, zero `SpeechRecognition`
-  references, `/api/ai/transcribe` transcript into editable Meal description,
-  and failure retention with Retry transcription + manual typing; e2e voice
-  success/failure flows PASS.
+  AC-13, AC-14, AC-34; U5, Q-017; verified commit `bb73aaf`): enabled Voice
+  button with `MediaRecorder`, 60s auto-stop/elapsed timer/3.5 MB guard, zero
+  `SpeechRecognition` references, `/api/ai/transcribe` transcript into editable
+  Meal description, and failure retention with Retry transcription + manual
+  typing; e2e voice success/failure flows PASS.
 - [x] **P3-T9 Phase 3 golden-set harness, secrets/dependency audit, and run
   documentation** (AC-3, AC-5, AC-11, AC-12, AC-13, AC-15, AC-23, AC-34; U1/
-  U3/U4/U5): `tests/fixtures/phase3-golden-manifest.json` with label/meal U3
-  tolerances, `scripts/eval-phase3-golden.mjs` wired to
-  `npm run eval:golden:phase3` with no secrets (opt-in instructions when
-  photos/keys absent), README Phase 3/DB/rollback docs, full gate + e2e +
-  `.next/static/` secrets grep clean; live golden grading deferred to P3-MV-2.
+  U3/U4/U5; verified commit `bb73aaf`):
+  `tests/fixtures/phase3-golden-manifest.json` with label/meal U3 tolerances,
+  `scripts/eval-phase3-golden.mjs` wired to `npm run eval:golden:phase3` with
+  no secrets (opt-in instructions when photos/keys absent), README Phase 3/DB/
+  rollback docs, full gate + e2e + `.next/static/` secrets grep clean; live
+  golden grading deferred to P3-MV-2.
 
 ### Phase 2 — AI text logging, search, and correction (implemented 2026-12-15, pending `/verify`)
 
