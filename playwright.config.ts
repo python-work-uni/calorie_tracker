@@ -6,6 +6,9 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
+  // The dev server's in-memory store is shared across the run; serialize
+  // workers so concurrently saved entries cannot collide with assertions.
+  workers: 1,
   use: {
     baseURL: "http://localhost:3100",
   },

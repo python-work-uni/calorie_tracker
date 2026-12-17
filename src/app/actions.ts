@@ -21,6 +21,7 @@ import {
   listEntries,
   restoreEntry,
   resolveStoredTarget,
+  savePantryItem,
   setGoalForDate,
   softDeleteEntry,
   updateEntry,
@@ -29,6 +30,8 @@ import {
   type AppSettings,
   type EntryInput,
   type FoodEntry,
+  type PantryItem,
+  type PantryItemInput,
 } from "@/lib/store";
 import { resolveAiConfig } from "@/lib/ai/config";
 import { scaleByGrams, scaleByQuantity } from "@/lib/scaling";
@@ -164,6 +167,13 @@ export async function confirmEntryCorrection(
   if (patch.unit !== undefined) clean.unit = patch.unit ?? null;
   if (patch.assumptionNote !== undefined) clean.assumptionNote = patch.assumptionNote ?? null;
   return updateEntry(entryId, clean);
+}
+
+// Save a packaged product from a label photo or barcode scan into
+// Favorites/Pantry (P3-T3, AC-22); session-guarded like every action.
+export async function savePantryItemAction(input: PantryItemInput): Promise<PantryItem> {
+  await requireSession();
+  return savePantryItem(input);
 }
 
 // Non-secret AI provider/model switcher persistence (P2-T5, AC-5/AC-3).

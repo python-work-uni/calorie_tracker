@@ -24,6 +24,7 @@ export interface CallAiDeps {
   env?: Record<string, string | undefined>;
   aiSettings?: AiSettingsOverride | null;
   sessionKey?: string;
+  timeoutMs?: number;
 }
 
 export interface CallAiResult {
@@ -57,6 +58,12 @@ function enforceRateLimit(sessionKey: string | undefined): void {
   }
   kept.push(now);
   rateWindows.set(sessionKey, kept);
+}
+
+// Shared 20 req/min/session soft rate limit for Phase 2 & Phase 3 calls
+// (text, correction, vision, transcription, Tavily barcode fallback).
+export function consumeSessionRateLimit(sessionKey: string | undefined): void {
+  enforceRateLimit(sessionKey);
 }
 
 function parseMessageContent(payload: unknown): unknown {
@@ -116,7 +123,8 @@ export async function callAiStructured(
 ): Promise<CallAiResult> {
   const env = deps.env ?? process.env;
   const config = resolveAiConfig(env, deps.aiSettings);
-  enforceRateLimit(deps.sessionKey);
+  consumeSessionRateLimit(deps.sessionKey);
+  const timeoutMs = deps.timeoutMs ?? config.timeoutMs;
 
   let lastError: unknown = null;
   for (const summary of config.providers) {
@@ -126,7 +134,7 @@ export async function callAiStructured(
       continue;
     }
     try {
-      const data = await attemptProvider(summary, apiKey, request, deps, config.timeoutMs);
+      const data = await attemptProvider(summary, apiKey, request, deps, timeoutMs);
       return {
         data,
         providerUsed: summary.provider,

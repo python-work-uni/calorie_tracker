@@ -55,11 +55,39 @@ export interface SessionRecord {
   expiresAt: number;
 }
 
+export interface PantryItem {
+  id: string;
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  kcalPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatPer100g: number;
+  defaultServingGrams: number;
+  assumptionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PantryItemInput {
+  name: string;
+  brand?: string | null;
+  barcode?: string | null;
+  kcalPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatPer100g: number;
+  defaultServingGrams: number;
+  assumptionNote?: string | null;
+}
+
 interface StoreShape {
   entries: FoodEntry[];
   snapshots: TargetSnapshot[];
   sessions: Map<string, SessionRecord>;
   settings: AppSettings;
+  pantryItems: PantryItem[];
 }
 
 const globalForStore = globalThis as unknown as { __calorieStore?: StoreShape };
@@ -96,9 +124,12 @@ export function getStore(): StoreShape {
       snapshots: [],
       sessions: new Map(),
       settings: defaultSettings(),
+      pantryItems: [],
     };
   }
-  return globalForStore.__calorieStore;
+  const store = globalForStore.__calorieStore;
+  if (!Array.isArray(store.pantryItems)) store.pantryItems = [];
+  return store;
 }
 
 export function newId(): string {
@@ -283,4 +314,85 @@ export function applyManualOverride(
 
 export function listSnapshots(): TargetSnapshot[] {
   return [...getStore().snapshots];
+}
+
+// Phase 3 Favorites/Pantry persistence (P3-T3, AC-11/AC-12/AC-22).
+function pantryNumber(value: unknown, field: string, positive = false): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`Pantry field "${field}" must be a finite number.`);
+  }
+  if (positive ? value <= 0 : value < 0) {
+    throw new Error(`Pantry field "${field}" must be ${positive ? "positive" : "non-negative"}.`);
+  }
+  return value;
+}
+
+export function savePantryItem(input: PantryItemInput): PantryItem {
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  if (!name) throw new Error("Pantry item name must be non-empty.");
+  const kcalPer100g = pantryNumber(input.kcalPer100g, "kcalPer100g");
+  const proteinPer100g = pantryNumber(input.proteinPer100g ?? 0, "proteinPer100g");
+  const carbsPer100g = pantryNumber(input.carbsPer100g ?? 0, "carbsPer100g");
+  const fatPer100g = pantryNumber(input.fatPer100g ?? 0, "fatPer100g");
+  const defaultServingGrams = pantryNumber(
+    input.defaultServingGrams,
+    "defaultServingGrams",
+    true,
+  );
+  const barcode =
+    typeof input.barcode === "string" && input.barcode.trim()
+      ? input.barcode.trim()
+      : null;
+  const brand = typeof input.brand === "string" && input.brand.trim() ? input.brand.trim() : null;
+  const assumptionNote =
+    typeof input.assumptionNote === "string" && input.assumptionNote.trim()
+      ? input.assumptionNote.trim()
+      : null;
+
+  const store = getStore();
+  const existing = barcode
+    ? store.pantryItems.find((item) => item.barcode === barcode)
+    : undefined;
+  const now = new Date().toISOString();
+  if (existing) {
+    Object.assign(existing, {
+      name,
+      brand,
+      barcode,
+      kcalPer100g,
+      proteinPer100g,
+      carbsPer100g,
+      fatPer100g,
+      defaultServingGrams,
+      assumptionNote,
+      updatedAt: now,
+    });
+    return existing;
+  }
+  const item: PantryItem = {
+    id: newId(),
+    name,
+    brand,
+    barcode,
+    kcalPer100g,
+    proteinPer100g,
+    carbsPer100g,
+    fatPer100g,
+    defaultServingGrams,
+    assumptionNote,
+    createdAt: now,
+    updatedAt: now,
+  };
+  store.pantryItems.push(item);
+  return item;
+}
+
+export function listPantryItems(): PantryItem[] {
+  return [...getStore().pantryItems];
+}
+
+export function findPantryItemByBarcode(barcode: string): PantryItem | null {
+  const needle = barcode.trim();
+  if (!needle) return null;
+  return getStore().pantryItems.find((item) => item.barcode === needle) ?? null;
 }

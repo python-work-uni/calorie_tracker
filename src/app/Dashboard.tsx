@@ -16,6 +16,7 @@ import {
   overrideGoal,
   saveAiSettings,
   saveFoodDefaults,
+  savePantryItemAction,
   saveTheme,
   scaleEntryByGrams,
   scaleEntryByMultiplier,
@@ -25,6 +26,8 @@ import {
 } from "./actions";
 import { calorieColour } from "@/lib/colour";
 import { localDateKey, shiftLocalDate } from "@/lib/dates";
+import { preparePhotoBatch, type PreparedPhoto } from "@/lib/media/image-compress";
+import { detectFirstBarcodeFromImage } from "@/lib/barcode/decoder";
 import {
   ACTIVITY_LEVELS,
   calculateTdee,
@@ -60,19 +63,94 @@ interface PreviewItem {
   assumptionNote: string;
 }
 
+interface PreviewPantryCandidate {
+  name: string;
+  brand?: string | null;
+  barcode?: string | null;
+  kcalPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatPer100g: number;
+  defaultServingGrams: number;
+  assumptionNote?: string | null;
+}
+
 interface PreviewState {
-  mode: "estimate" | "correction";
+  mode: "estimate" | "correction" | "photo" | "barcode";
   items: PreviewItem[];
   searchStatus: string;
   providerUsed?: string;
   fallbackUsed: boolean;
   originalEntryId?: string;
   originalKcal?: number;
+  flaggedFields?: string[];
+  pantryCandidate?: PreviewPantryCandidate | null;
 }
 
 interface AiErrorState {
   message: string;
   partialManual: Record<string, unknown> | null;
+}
+
+interface BarcodeProductClient {
+  name: string;
+  brand?: string | null;
+  barcode?: string | null;
+  kcalPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatPer100g: number;
+  defaultServingGrams: number;
+  assumptionNote?: string | null;
+}
+
+interface BarcodeLookupState {
+  found: boolean;
+  source: string;
+  barcode: string;
+  product: BarcodeProductClient | null;
+  suggestLabelPhoto: boolean;
+  message?: string;
+}
+
+interface RetainedAudio {
+  blob: Blob;
+  mimeType: string;
+  sizeBytes: number;
+  durationSeconds: number;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read recording."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function fieldDisplayName(field: string): string {
+  if (field === "proteinG" || field === "proteinPer100g") return "protein (g)";
+  if (field === "carbsG" || field === "carbsPer100g") return "carbs (g)";
+  if (field === "fatG" || field === "fatPer100g") return "fat (g)";
+  if (field === "kcal" || field === "kcalPer100g") return "calories (kcal)";
+  return field;
+}
+
+function previewHasMissingRequiredValues(items: PreviewItem[]): boolean {
+  return items.some(
+    (item) =>
+      !item.name.trim() ||
+      [item.kcal, item.proteinG, item.carbsG, item.fatG].some((value) => {
+        if (!value.trim()) return true;
+        const n = Number(value);
+        return !Number.isFinite(n) || n < 0;
+      }),
+  );
 }
 
 function toPreviewItem(item: Record<string, unknown>): PreviewItem {
@@ -132,6 +210,37 @@ export default function Dashboard() {
     nonce: number;
     values: Record<string, unknown>;
   } | null>(null);
+
+  // Phase 3 photo capture state (P3-T6).
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [photoMode, setPhotoMode] = useState<"label" | "meal">("label");
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [photoPrepared, setPhotoPrepared] = useState<PreparedPhoto[] | null>(null);
+  const [photoGrams, setPhotoGrams] = useState("");
+  const [photoNote, setPhotoNote] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<{ message: string; partialManual: Record<string, unknown> | null } | null>(null);
+
+  // Phase 3 barcode scanner state (P3-T7).
+  const [barcodeOpen, setBarcodeOpen] = useState(false);
+  const [barcodeInput, setBarcodeInput] = useState("");
+  const [barcodeBusy, setBarcodeBusy] = useState(false);
+  const [barcodeError, setBarcodeError] = useState<string | null>(null);
+  const [barcodeResult, setBarcodeResult] = useState<BarcodeLookupState | null>(null);
+  const [barcodeGrams, setBarcodeGrams] = useState("");
+  const [barcodePantryMsg, setBarcodePantryMsg] = useState<string | null>(null);
+
+  // Phase 3 in-app voice capture state (P3-T8).
+  const [voiceRecording, setVoiceRecording] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceElapsed, setVoiceElapsed] = useState(0);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceAudio, setVoiceAudio] = useState<RetainedAudio | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const voiceStartedAtRef = useRef<number>(0);
 
   const load = useCallback(async (d: string) => {
     try {
@@ -287,12 +396,318 @@ export default function Dashboard() {
     setPreview(null);
   }
 
-  function enterManually() {
+  function enterManuallyFrom(partialManual: Record<string, unknown> | null) {
     setManualPrefill({
       nonce: Date.now(),
-      values: estimateError?.partialManual ?? {},
+      values: partialManual ?? {},
     });
     document.getElementById("manual-entry")?.scrollIntoView({ behavior: "smooth" });
+  }
+
+  function enterManually() {
+    enterManuallyFrom(estimateError?.partialManual ?? null);
+  }
+
+  function onPhotoFilesChange(files: FileList | null) {
+    const next = Array.from(files ?? []);
+    if (photoPrepared) {
+      for (const p of photoPrepared) URL.revokeObjectURL(p.previewUrl);
+    }
+    setPhotoPrepared(null);
+    setPhotoFiles(next);
+    setPhotoError(null);
+  }
+
+  async function analyzePhoto() {
+    setPhotoError(null);
+    setPhotoBusy(true);
+    try {
+      if (photoFiles.length === 0) {
+        setPhotoError({ message: "Select at least one photo first.", partialManual: null });
+        return;
+      }
+      let prepared = photoPrepared;
+      if (!prepared) {
+        prepared = await preparePhotoBatch(photoFiles);
+        setPhotoPrepared(prepared);
+      }
+      const payload: Record<string, unknown> = {
+        mode: photoMode,
+        photos: prepared.map((p) => ({
+          mimeType: p.mimeType,
+          dataBase64: p.dataBase64,
+          sizeBytes: p.sizeBytes,
+        })),
+      };
+      if (photoMode === "label") {
+        payload.gramsEaten = Number(photoGrams);
+      } else if (photoNote.trim()) {
+        payload.note = photoNote;
+      }
+      const res = await fetch("/api/ai/photo", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok || !data || !Array.isArray(data.items)) {
+        setPhotoError({
+          message:
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "The vision provider could not analyze those photos right now. Your photos have been kept — please retry, or enter the item manually.",
+          partialManual:
+            data?.partialManual && typeof data.partialManual === "object"
+              ? (data.partialManual as Record<string, unknown>)
+              : null,
+        });
+        return;
+      }
+      setPreview({
+        mode: "photo",
+        items: (data.items as Array<Record<string, unknown>>).map(toPreviewItem),
+        searchStatus: typeof data.mode === "string" ? `photo (${data.mode})` : "photo",
+        providerUsed: typeof data.providerUsed === "string" ? data.providerUsed : undefined,
+        fallbackUsed: data.fallbackUsed === true,
+        flaggedFields: Array.isArray(data.flaggedFields)
+          ? data.flaggedFields.filter((f): f is string => typeof f === "string")
+          : [],
+        pantryCandidate:
+          data.pantryCandidate &&
+          typeof data.pantryCandidate === "object" &&
+          !Array.isArray(data.pantryCandidate)
+            ? (data.pantryCandidate as PreviewPantryCandidate)
+            : null,
+      });
+    } catch (err) {
+      setPhotoError({
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not analyze those photos. Your photos have been kept — please retry, or enter the item manually.",
+        partialManual: null,
+      });
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function runBarcodeLookup(rawOverride?: string) {
+    const raw = rawOverride ?? barcodeInput;
+    setBarcodeError(null);
+    setBarcodePantryMsg(null);
+    setBarcodeBusy(true);
+    try {
+      const res = await fetch("/api/barcode/lookup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ barcode: raw }),
+      });
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok || !data) {
+        setBarcodeResult(null);
+        setBarcodeError(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "Barcode lookup is unavailable right now. Please photograph the nutrition label or enter the item manually.",
+        );
+        return;
+      }
+      setBarcodeResult({
+        found: data.found === true,
+        source: typeof data.source === "string" ? data.source : "none",
+        barcode: typeof data.barcode === "string" ? data.barcode : raw,
+        product:
+          data.product && typeof data.product === "object"
+            ? (data.product as BarcodeProductClient)
+            : null,
+        suggestLabelPhoto: data.suggestLabelPhoto === true,
+        message: typeof data.message === "string" ? data.message : undefined,
+      });
+    } catch {
+      setBarcodeResult(null);
+      setBarcodeError(
+        "Could not reach barcode lookup. Please photograph the nutrition label or enter the item manually.",
+      );
+    } finally {
+      setBarcodeBusy(false);
+    }
+  }
+
+  async function onBarcodeImageSelected(file: File | null) {
+    if (!file) return;
+    setBarcodeError(null);
+    try {
+      const raw = await detectFirstBarcodeFromImage(file);
+      if (!raw) {
+        setBarcodeError("No barcode found in that image. Try a clearer photo or enter the digits manually.");
+        return;
+      }
+      setBarcodeInput(raw);
+      await runBarcodeLookup(raw);
+    } catch {
+      setBarcodeError("Could not decode that barcode image. Enter the digits manually or photograph the label.");
+    }
+  }
+
+  function continueBarcodeToPreview() {
+    const result = barcodeResult;
+    if (!result?.found || !result.product) return;
+    const grams = Number(barcodeGrams);
+    if (!Number.isFinite(grams) || grams <= 0) {
+      setBarcodeError("Enter a positive grams eaten value.");
+      return;
+    }
+    const product = result.product;
+    const ratio = grams / 100;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    setBarcodeError(null);
+    setPreview({
+      mode: "barcode",
+      items: [
+        {
+          name: product.name,
+          kcal: String(r2(product.kcalPer100g * ratio)),
+          proteinG: String(r2(product.proteinPer100g * ratio)),
+          carbsG: String(r2(product.carbsPer100g * ratio)),
+          fatG: String(r2(product.fatPer100g * ratio)),
+          grams: String(grams),
+          quantity: "",
+          unit: "",
+          assumptionNote: product.assumptionNote ?? "",
+        },
+      ],
+      searchStatus: result.source === "tavily" ? "web-backed" : "ai-only",
+      providerUsed: result.source,
+      fallbackUsed: false,
+      flaggedFields: [],
+      pantryCandidate: {
+        name: product.name,
+        brand: product.brand ?? null,
+        barcode: product.barcode ?? result.barcode,
+        kcalPer100g: product.kcalPer100g,
+        proteinPer100g: product.proteinPer100g,
+        carbsPer100g: product.carbsPer100g,
+        fatPer100g: product.fatPer100g,
+        defaultServingGrams: product.defaultServingGrams,
+        assumptionNote: product.assumptionNote ?? null,
+      },
+    });
+  }
+
+  async function submitVoiceAudio(audio: RetainedAudio) {
+    setVoiceBusy(true);
+    setVoiceError(null);
+    try {
+      const audioBase64 = await blobToBase64(audio.blob);
+      const res = await fetch("/api/ai/transcribe", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          audioBase64,
+          mimeType: audio.mimeType,
+          sizeBytes: audio.sizeBytes,
+          durationSeconds: audio.durationSeconds,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok || !data || typeof data.transcript !== "string") {
+        setVoiceError(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "Transcription is unavailable right now. Your recording was kept — retry or type your meal manually.",
+        );
+        return;
+      }
+      setMealText(data.transcript);
+      setVoiceAudio(null);
+    } catch {
+      setVoiceError(
+        "Could not reach transcription. Your recording was kept — retry or type your meal manually.",
+      );
+    } finally {
+      setVoiceBusy(false);
+    }
+  }
+
+  function finalizeVoiceRecording() {
+    if (voiceTimerRef.current) {
+      clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    setVoiceRecording(false);
+    if (voiceStreamRef.current) {
+      for (const track of voiceStreamRef.current.getTracks()) track.stop();
+      voiceStreamRef.current = null;
+    }
+    const recorder = recorderRef.current;
+    const mimeType = recorder?.mimeType || "audio/webm";
+    recorderRef.current = null;
+    const blob = new Blob(voiceChunksRef.current, { type: mimeType });
+    voiceChunksRef.current = [];
+    const durationSeconds = Math.max(1, Math.round((Date.now() - voiceStartedAtRef.current) / 1000));
+    if (blob.size <= 0) {
+      setVoiceError("No audio was captured. Please try recording again or type your meal manually.");
+      return;
+    }
+    if (blob.size > 3_670_016) {
+      setVoiceError("That recording is over 3.5 MB. Please record a shorter clip or type your meal manually.");
+      return;
+    }
+    const audio: RetainedAudio = {
+      blob,
+      mimeType,
+      sizeBytes: blob.size,
+      durationSeconds: Math.min(60, durationSeconds),
+    };
+    setVoiceAudio(audio);
+    void submitVoiceAudio(audio);
+  }
+
+  async function startVoiceRecording() {
+    setVoiceError(null);
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        setVoiceError("Audio recording is not supported here. You can type your meal manually.");
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStreamRef.current = stream;
+      const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+      let mimeType = "audio/webm";
+      for (const candidate of candidates) {
+        if (typeof MediaRecorder.isTypeSupported !== "function" || MediaRecorder.isTypeSupported(candidate)) {
+          mimeType = candidate;
+          break;
+        }
+      }
+      const recorder = new MediaRecorder(stream, { mimeType });
+      recorderRef.current = recorder;
+      voiceChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) voiceChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => finalizeVoiceRecording();
+      recorder.start();
+      voiceStartedAtRef.current = Date.now();
+      setVoiceElapsed(0);
+      setVoiceRecording(true);
+      if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = setInterval(() => {
+        const seconds = (Date.now() - voiceStartedAtRef.current) / 1000;
+        setVoiceElapsed(Math.floor(seconds));
+        if (seconds >= 60 && recorderRef.current && recorderRef.current.state === "recording") {
+          recorderRef.current.stop();
+        }
+      }, 250);
+    } catch {
+      setVoiceError("Microphone access was denied or is unavailable. You can type your meal manually.");
+    }
+  }
+
+  function stopVoiceRecording() {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state === "recording") recorder.stop();
   }
 
   function updatePreviewItem(index: number, patch: Partial<PreviewItem>) {
@@ -313,6 +728,10 @@ export default function Dashboard() {
 
   async function confirmPreview() {
     if (!preview) return;
+    if (previewHasMissingRequiredValues(preview.items)) {
+      setError("Fill in every required preview value before saving.");
+      return;
+    }
     const items = preview.items
       .filter((it) => it.name.trim())
       .map(fromPreviewItem);
@@ -321,7 +740,7 @@ export default function Dashboard() {
       return;
     }
     try {
-      if (preview.mode === "estimate") {
+      if (preview.mode === "estimate" || preview.mode === "photo" || preview.mode === "barcode") {
         await confirmAiEntries(date, items);
       } else if (preview.originalEntryId) {
         await confirmEntryCorrection(preview.originalEntryId, items[0]);
@@ -415,6 +834,284 @@ export default function Dashboard() {
         </section>
       ) : null}
 
+      {/* Photo capture panel (P3-T6, AC-8/AC-11/AC-14/AC-22/AC-23/AC-34) */}
+      {photoOpen ? (
+        <section className="card" style={{ padding: 16, marginTop: 16 }}>
+          <h2 style={{ marginTop: 0, fontSize: 17 }}>Photo capture</h2>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              aria-pressed={photoMode === "label"}
+              onClick={() => setPhotoMode("label")}
+              style={{ fontWeight: photoMode === "label" ? 700 : undefined }}
+            >
+              Nutrition label
+            </button>
+            <button
+              type="button"
+              aria-pressed={photoMode === "meal"}
+              onClick={() => setPhotoMode("meal")}
+              style={{ fontWeight: photoMode === "meal" ? 700 : undefined }}
+            >
+              Meal photo(s)
+            </button>
+            <button type="button" onClick={() => setPhotoOpen(false)}>
+              Close photo panel
+            </button>
+          </div>
+          <label style={{ display: "grid", gap: 4, fontSize: 13, marginTop: 10 }}>
+            Add photos
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              onChange={(e) => onPhotoFilesChange(e.target.files)}
+            />
+          </label>
+          {photoPrepared ? (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              {photoPrepared.map((p, i) => (
+                <span key={i} style={{ display: "grid", gap: 4 }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={p.previewUrl}
+                    alt={`Selected photo ${i + 1}`}
+                    style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 8 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      URL.revokeObjectURL(p.previewUrl);
+                      setPhotoPrepared((prev) => {
+                        const next = (prev ?? []).filter((_, idx) => idx !== i);
+                        return next.length > 0 ? next : null;
+                      });
+                      setPhotoFiles((prev) => prev.filter((_, idx) => idx !== i));
+                    }}
+                  >
+                    Remove photo {i + 1}
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : photoFiles.length > 0 ? (
+            <p className="muted" style={{ fontSize: 13, margin: "8px 0 0" }}>
+              {photoFiles.map((f) => f.name).join(", ")}
+            </p>
+          ) : null}
+          <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+            {photoMode === "label" ? (
+              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                Grams eaten
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={photoGrams}
+                  onChange={(e) => setPhotoGrams(e.target.value)}
+                />
+              </label>
+            ) : (
+              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                Photo note (optional)
+                <textarea
+                  rows={2}
+                  value={photoNote}
+                  onChange={(e) => setPhotoNote(e.target.value)}
+                />
+              </label>
+            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => void analyzePhoto()}
+                disabled={photoBusy}
+                style={{ padding: "10px 16px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+              >
+                Analyze photo
+              </button>
+            </div>
+            {photoError ? (
+              <div role="alert" style={{ display: "grid", gap: 8 }}>
+                <p style={{ color: "#cf222e", margin: 0 }}>{photoError.message}</p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" onClick={() => void analyzePhoto()}>
+                    Retry
+                  </button>
+                  <button type="button" onClick={() => enterManuallyFrom(photoError.partialManual)}>
+                    Enter manually
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Barcode scanner panel (P3-T7, AC-8/AC-12/AC-14/AC-22/AC-33/AC-34) */}
+      {barcodeOpen ? (
+        <section className="card" style={{ padding: 16, marginTop: 16 }}>
+          <h2 style={{ marginTop: 0, fontSize: 17 }}>Barcode scanner</h2>
+          <div style={{ display: "grid", gap: 8 }}>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              Barcode number
+              <input
+                inputMode="numeric"
+                value={barcodeInput}
+                onChange={(e) => setBarcodeInput(e.target.value)}
+                placeholder="e.g. 9300652011005"
+              />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              Upload barcode image
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => void onBarcodeImageSelected(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => void runBarcodeLookup()}
+                disabled={barcodeBusy}
+                style={{ padding: "10px 16px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+              >
+                Look up barcode
+              </button>
+              <button type="button" onClick={() => setBarcodeOpen(false)}>
+                Close barcode panel
+              </button>
+            </div>
+            {barcodeError ? (
+              <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{barcodeError}</p>
+            ) : null}
+            {barcodeResult?.suggestLabelPhoto ? (
+              <div style={{ display: "grid", gap: 8 }}>
+                <p role="alert" style={{ margin: 0 }}>
+                  {barcodeResult.message ?? "Barcode not found. Photograph the nutrition label instead."}
+                </p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoMode("label");
+                      setPhotoError(null);
+                      setPhotoOpen(true);
+                      setBarcodeOpen(false);
+                    }}
+                  >
+                    Photograph nutrition label
+                  </button>
+                  <button type="button" onClick={() => enterManuallyFrom(null)}>
+                    Enter manually
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {barcodeResult?.found && barcodeResult.product ? (
+              <div style={{ display: "grid", gap: 8, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+                <p style={{ margin: 0 }}>
+                  <strong>{barcodeResult.product.name}</strong>
+                  {barcodeResult.product.brand ? ` · ${barcodeResult.product.brand}` : ""}
+                </p>
+                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                  Source:{" "}
+                  {barcodeResult.source === "open_food_facts"
+                    ? "Open Food Facts"
+                    : barcodeResult.source === "tavily"
+                      ? "Tavily web search"
+                      : barcodeResult.source}
+                </p>
+                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                  Per 100g: {r1(barcodeResult.product.kcalPer100g)} kcal · P{" "}
+                  {r1(barcodeResult.product.proteinPer100g)}g · C{" "}
+                  {r1(barcodeResult.product.carbsPer100g)}g · F{" "}
+                  {r1(barcodeResult.product.fatPer100g)}g
+                </p>
+                {barcodeResult.product.assumptionNote ? (
+                  <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+                    {barcodeResult.product.assumptionNote}
+                  </p>
+                ) : null}
+                <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                  Grams eaten
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={barcodeGrams}
+                    onChange={(e) => setBarcodeGrams(e.target.value)}
+                  />
+                </label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" onClick={continueBarcodeToPreview}>
+                    Continue to Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!barcodeResult.product) return;
+                      try {
+                        await savePantryItemAction({
+                          name: barcodeResult.product.name,
+                          brand: barcodeResult.product.brand ?? null,
+                          barcode: barcodeResult.product.barcode ?? barcodeResult.barcode,
+                          kcalPer100g: barcodeResult.product.kcalPer100g,
+                          proteinPer100g: barcodeResult.product.proteinPer100g,
+                          carbsPer100g: barcodeResult.product.carbsPer100g,
+                          fatPer100g: barcodeResult.product.fatPer100g,
+                          defaultServingGrams: barcodeResult.product.defaultServingGrams,
+                          assumptionNote: barcodeResult.product.assumptionNote ?? null,
+                        });
+                        setBarcodePantryMsg("Saved to Favorites/Pantry.");
+                      } catch {
+                        setBarcodePantryMsg("Could not save to Favorites/Pantry.");
+                      }
+                    }}
+                  >
+                    Save to Favorites/Pantry
+                  </button>
+                </div>
+                {barcodePantryMsg ? <p role="status" style={{ margin: 0 }}>{barcodePantryMsg}</p> : null}
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Voice recording panel (P3-T8, AC-8/AC-13/AC-34) */}
+      {voiceRecording || voiceBusy || voiceError || voiceAudio ? (
+        <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Voice recording">
+          <h2 style={{ marginTop: 0, fontSize: 17 }}>Voice recording</h2>
+          {voiceRecording ? (
+            <div style={{ display: "grid", gap: 8 }}>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }} role="status">
+                Recording… {voiceElapsed}s / 60s
+              </p>
+              <button type="button" onClick={stopVoiceRecording}>
+                Stop recording
+              </button>
+            </div>
+          ) : null}
+          {voiceBusy ? (
+            <p className="muted" style={{ margin: 0, fontSize: 13 }} role="status">
+              Transcribing recording…
+            </p>
+          ) : null}
+          {voiceError ? (
+            <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+              <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{voiceError}</p>
+              {voiceAudio && !voiceBusy ? (
+                <button type="button" onClick={() => void submitVoiceAudio(voiceAudio)}>
+                  Retry transcription
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       {/* Preview & Confirm (AC-14): nothing is saved until Confirm */}
       {preview ? (
         <PreviewConfirmPanel
@@ -423,6 +1120,14 @@ export default function Dashboard() {
           onRemoveItem={removePreviewItem}
           onCancel={() => { setPreview(null); setCorrectingEntry(null); }}
           onConfirm={() => void confirmPreview()}
+          onSavePantry={async (candidate) => {
+            await savePantryItemAction(candidate);
+          }}
+          onRetake={() => {
+            setPreview(null);
+            setPhotoOpen(true);
+            setBarcodeOpen(false);
+          }}
         />
       ) : null}
 
@@ -567,9 +1272,29 @@ export default function Dashboard() {
             />{" "}
             Force web search
           </label>
-          <button disabled title="Photo logging arrives in Phase 3">Photo</button>
-          <button disabled title="Barcode scanning arrives in Phase 3">Barcode</button>
-          <button disabled title="Voice input arrives in Phase 3">Voice</button>
+          <button
+            type="button"
+            onClick={() => {
+              setPhotoOpen(true);
+              setBarcodeOpen(false);
+              setPhotoError(null);
+            }}
+          >
+            Photo
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBarcodeOpen(true);
+              setPhotoOpen(false);
+              setBarcodeError(null);
+            }}
+          >
+            Barcode
+          </button>
+          <button type="button" onClick={() => void startVoiceRecording()}>
+            Voice
+          </button>
         </div>
       </div>
     </main>
@@ -582,13 +1307,18 @@ function PreviewConfirmPanel({
   onRemoveItem,
   onCancel,
   onConfirm,
+  onSavePantry,
+  onRetake,
 }: {
   preview: PreviewState;
   onChangeItem: (index: number, patch: Partial<PreviewItem>) => void;
   onRemoveItem: (index: number) => void;
   onCancel: () => void;
   onConfirm: () => void;
+  onSavePantry: (candidate: PreviewPantryCandidate) => Promise<void>;
+  onRetake: () => void;
 }) {
+  const [pantryMsg, setPantryMsg] = useState<string | null>(null);
   const totals = preview.items.reduce(
     (acc, it) => ({
       kcal: acc.kcal + Number(it.kcal || 0),
@@ -598,6 +1328,7 @@ function PreviewConfirmPanel({
     }),
     { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
   );
+  const missingRequired = previewHasMissingRequiredValues(preview.items);
   const field = (label: string, el: React.ReactNode) => (
     <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
       {label}
@@ -614,6 +1345,15 @@ function PreviewConfirmPanel({
       </p>
       {preview.fallbackUsed ? (
         <p>Fallback provider used for this estimate.</p>
+      ) : null}
+      {preview.flaggedFields && preview.flaggedFields.length > 0 ? (
+        <div role="alert" style={{ display: "grid", gap: 4, color: "#b7791f", fontSize: 13 }}>
+          {preview.flaggedFields.map((f) => (
+            <p key={f} style={{ margin: 0 }}>
+              {fieldDisplayName(f)} was unreadable or low-confidence — enter it manually before confirming.
+            </p>
+          ))}
+        </div>
       ) : null}
       {preview.mode === "correction" && preview.originalKcal !== undefined ? (
         <p>
@@ -674,14 +1414,38 @@ function PreviewConfirmPanel({
       ) : null}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
         <button type="button" onClick={onCancel}>Cancel</button>
+        {preview.mode === "photo" ? (
+          <button type="button" onClick={onRetake}>
+            Retake photo
+          </button>
+        ) : null}
+        {preview.pantryCandidate ? (
+          <button
+            type="button"
+            onClick={async () => {
+              if (!preview.pantryCandidate) return;
+              setPantryMsg(null);
+              try {
+                await onSavePantry(preview.pantryCandidate);
+                setPantryMsg("Saved to Favorites/Pantry.");
+              } catch {
+                setPantryMsg("Could not save to Favorites/Pantry.");
+              }
+            }}
+          >
+            Save to Favorites/Pantry
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onConfirm}
+          disabled={missingRequired}
           style={{ padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
         >
           Confirm &amp; Save
         </button>
       </div>
+      {pantryMsg ? <p role="status">{pantryMsg}</p> : null}
     </section>
   );
 }

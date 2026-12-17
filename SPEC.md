@@ -245,6 +245,118 @@ mocks plus real confirmed Server Actions in e2e, real route-contract tests
 against the dev server with zero provider keys) in place of a server-side
 test-mock backdoor.
 
+### Phase 3 acceptance criteria (refined 2026-12-18 at `/acceptance`)
+
+Global AC-1 to AC-35 above are unchanged. For Phase 3 (`P3-T1` to `P3-T9` in
+`TASKS.md`, U3/U4/U5 and Favorites/Pantry schema approved 2026-12-18), the
+phase's target criteria (`AC-2, AC-3, AC-5, AC-8, AC-11, AC-12, AC-13, AC-14,
+AC-15, AC-16, AC-17, AC-22, AC-23, AC-24, AC-33, AC-34`) are refined to the
+following checkable criteria, encoded as red-by-design tests in
+`tests/phase3-*.test.mjs` and `e2e/phase3.spec.ts` (criterion-to-test mapping
+and contract details in `TASKS.md`, "Phase 3 acceptance tests"):
+
+1. **P3-AC-1 (AC-3, AC-5, AC-11, AC-16, AC-23, AC-34, U5):** Multimodal vision
+   estimation reuses the unified OpenAI-compatible client (`callAiStructured`)
+   with a 20000 ms timeout per attempt (`visionTimeoutMs: 20000`, 20s primary
+   + 20s single OpenRouter fallback retry), Settings-over-env precedence,
+   shared 20 req/min/session soft rate limit, and zero API-key leakage.
+   `buildLabelPrompt` enforces Australia per-100g extraction, `kJ / 4.184`, and
+   `null` + flagging for unreadable fields without inventing numbers;
+   `buildMealPhotoPrompt` injects Australia, metric four-nutrient schema,
+   `4.184`, active My Food Defaults (raw/cooked + `extraRules` verbatim), and
+   optional user note.
+2. **P3-AC-2 (AC-11, AC-14, AC-15, AC-23, AC-34, U3, U5):** Photo payloads
+   validate strictly against U5 budgets (1–4 photos, `image/jpeg|png|webp`,
+   `<=1 MB` per photo, `<=3.5 MB` total, note `<=1000` chars, positive
+   `gramsEaten` in label mode). Client-side resize helpers cap long edge at
+   `<=1600px` without upscaling. Label extraction converts `energyKjPer100g /
+   4.184 -> kcalPer100g` (within U3 ±1 kcal / ±0.1g rounding), scales by
+   `gramsEaten / 100`, preserves per-100g `pantryCandidate` metadata, keeps
+   unreadable/missing fields as `null` (never inventing numbers) with named
+   `flaggedFields` and `hasMissingRequiredValues`, and meal photo payloads
+   validate as 1..20 metric items with non-blank `assumptionNote`.
+3. **P3-AC-3 (AC-2, AC-11, AC-12, AC-22, AC-23):** Reversible migrations
+   `0003_phase3_up.sql` and `0003_phase3_down.sql` create/drop
+   `public.pantry_items` with the approved 2026-12-18 columns (`id`, `name`,
+   `brand`, `barcode`, `kcal_per_100g`, `protein_per_100g`, `carbs_per_100g`,
+   `fat_per_100g`, `default_serving_grams`, `assumption_note`, `created_at`,
+   `updated_at`), non-negative/positive checks, and a barcode index. Store
+   helpers (`savePantryItem`, `listPantryItems`, `findPantryItemByBarcode`)
+   persist and upsert scanned packaged products; `savePantryItemAction` is
+   guarded by `requireSession()`. (Phase 4 adds one-tap re-logging with fresh
+   timestamps.)
+4. **P3-AC-4 (AC-3, AC-12, AC-15, AC-23, AC-33, AC-34, U4, U5):**
+   `barcode-detector` (WASM ponyfill backed by `zxing-wasm`) is declared in
+   `package.json`, and `src/lib/barcode/decoder.ts` never relies on native
+   `window.BarcodeDetector` / `globalThis.BarcodeDetector`. `lookupBarcode`
+   queries Open Food Facts first (`https://world.openfoodfacts.org/api/v2/product/<barcode>.json`,
+   6s AbortSignal, converting `energy-kj_100g / 4.184` when kcal is absent),
+   falls back on miss/incomplete/error/timeout to Tavily
+   (`https://api.tavily.com/search`, 6s AbortSignal, shared 20/min/session
+   rate limit, server-only `TAVILY_API_KEY`), and on double miss returns
+   `{ found: false, source: "none", suggestLabelPhoto: true }` with no
+   invented numbers and no leaked keys. `scalePer100gToItem` scales per-100g
+   nutrition accurately by grams eaten.
+5. **P3-AC-5 (AC-3, AC-5, AC-13, AC-34, U5):** `resolveTranscriptionConfig`
+   defaults to OpenRouter `xiaomi/mimo-v2.6-flash` (`TRANSCRIPTION_MODEL` env
+   override, 20000 ms timeout) with zero API-key exposure. `transcribeAudio`
+   validates `audio/webm|audio/mp4|audio/ogg`, `<=3.5 MB`, `<=60s`, shares
+   the 20/min/session soft rate limit, makes 1 call on primary success,
+   automatically retries once (2 calls max) on transient error/timeout, and
+   rejects with `code: "TRANSCRIPTION_FAILED"` (no key leaked) when both fail.
+   Zero `SpeechRecognition` / `webkitSpeechRecognition` references exist in
+   `src/`.
+6. **P3-AC-6 (AC-2, AC-14, AC-34, U5):** `POST /api/ai/photo`,
+   `POST /api/barcode/lookup`, and `POST /api/ai/transcribe` (all
+   `maxDuration = 60`) validate the session first (401 `UNAUTHORIZED` on
+   missing or bogus cookie), return 400 `VALIDATION_ERROR` on invalid/over-cap
+   payloads, map rate limits to 429 `RATE_LIMITED`, return 502
+   (`AI_PROVIDER_FAILED` / `TRANSCRIPTION_FAILED`) on terminal provider
+   failure, and never persist any entry.
+7. **P3-AC-7 (AC-8, AC-11, AC-14, AC-15, AC-17, AC-22, AC-23, AC-24, AC-34):**
+   The enabled **Photo** button in the bottom bar supports Nutrition label
+   (photo + grams eaten -> Preview & Confirm + Save to Favorites/Pantry) and
+   Meal photo(s) (multi-photo + note -> Preview & Confirm -> grouped card on
+   viewed/backdated date); Cancel saves nothing; unreadable/missing label
+   fields are named and flagged per field with **Retake photo** and block
+   **Confirm & Save** until manually filled; terminal failure preserves
+   attached photos/note/grams with working **Retry** and **Enter manually**.
+8. **P3-AC-8 (AC-8, AC-12, AC-14, AC-15, AC-22, AC-23, AC-24, AC-33, AC-34):**
+   The enabled **Barcode** button opens the scanner panel with manual barcode
+   entry and still-image upload fallbacks; OFF and Tavily hits display
+   per-100g nutrition + source, prompt for **Grams eaten**, enter Preview &
+   Confirm (saving on viewed/backdated date only on Confirm), and offer
+   **Save to Favorites/Pantry**; double miss (`suggestLabelPhoto: true`)
+   offers one-tap **Photograph nutrition label** (switching directly into
+   Nutrition label photo mode) and **Enter manually**.
+9. **P3-AC-9 (AC-8, AC-13, AC-14, AC-34):** The enabled **Voice** button
+   records in-app via `MediaRecorder` (`Stop recording`), sends audio to
+   `/api/ai/transcribe`, populates the editable **Meal description** textbox
+   before **Estimate** -> Preview & Confirm -> **Confirm & Save**;
+   transcription failure retains recorded audio in memory with working
+   **Retry transcription** while keeping manual typing available.
+10. **P3-AC-10 (AC-3, AC-11, AC-23, U3):** `tests/fixtures/phase3-golden-manifest.json`
+    defines Australian nutrition-label photo cases (U3: ±1 kcal after
+    `kJ / 4.184`, ±0.1g macros) and general meal photo cases (U3: ±20% kcal,
+    ±25% macros or ±4g when <15g); `scripts/eval-phase3-golden.mjs` is wired
+    to `npm run eval:golden:phase3` and contains no secrets. Live grading
+    (`P3-MV-2`) and physical S26 Plus hardware checks (`P3-MV-4`) are manual
+    validations.
+
+Ambiguities in `TASKS.md` P3-T1 to P3-T9 resolved by stated assumption for
+`/acceptance` (detail in `TASKS.md`; amend both files together if
+`/implement` or `/verify` disagrees): module/function signatures in
+`src/lib/ai/vision-*.ts`, `src/lib/ai/transcribe.ts`,
+`src/lib/media/image-compress.ts`, and `src/lib/barcode/*`; JSON request and
+response shapes, error codes, and HTTP statuses for `/api/ai/photo`,
+`/api/barcode/lookup`, and `/api/ai/transcribe`; shared session rate-limit
+helper export; exact accessible labels/buttons for Photo, Barcode, Voice,
+unreadable-field Preview & Confirm, and Save to Favorites/Pantry; and the e2e
+mocking strategy (injected `fetchImpl` in unit tests, `page.route`
+browser-boundary mocks + stubbed `MediaRecorder` + real Confirm/Pantry Server
+Actions in e2e, real route-contract tests against the dev server with zero
+provider keys).
+
 ## In scope
 
 - Installable mobile-first PWA on the S26 Plus home screen; Firefox Android

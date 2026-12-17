@@ -40,7 +40,8 @@ redeploy; all sessions are server-side and can be revoked by clearing the
 npm run gate        # lint + typecheck + unit/acceptance tests + production build
 npm test            # acceptance suite in tests/ (node --test)
 npm run test:e2e    # Playwright suite (added Phase 1 T2 scope; see TASKS.md)
-npm run eval:golden # opt-in LIVE golden-set run; needs keys in .env.local (see below)
+npm run eval:golden # opt-in LIVE Phase 2 golden-set run; needs keys in .env.local (see below)
+npm run eval:golden:phase3 # opt-in LIVE Phase 3 photo golden-set; needs keys + user photos
 ! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY" .next/static/
                     # secrets audit: build output must contain no key names/values
 ```
@@ -90,11 +91,53 @@ All keys are server-side only and must never use a `NEXT_PUBLIC_` prefix.
 - Rollback (app): promote the previous Vercel deployment or revert the
   Phase 2 commits; the Phase 1 manual loop is independent of AI/search.
 
+## Phase 3 photo, barcode, and voice capture
+
+- **Photo** in the bottom thumb-zone bar opens **Photo capture** with
+  **Nutrition label** (one photo + grams eaten, Australian per-100g panel,
+  `kJ / 4.184 -> kcal`) or **Meal photo(s)** (1–4 photos + optional note,
+  grouped card, My Food Defaults applied). Photos are resized/compressed
+  client-side to at most 1600px long edge and 1 MB each (3.5 MB total across
+  up to 4 photos) before `POST /api/ai/photo`. Unreadable/missing label fields
+  stay `null`, are flagged, and block **Confirm & Save** until entered
+  manually; **Retake photo** is offered. Label/preview results can be saved
+  to Favorites/Pantry via `savePantryItemAction` (per-100g nutrition + default
+  serving grams + optional barcode). Vision calls share the 20 req/min/session
+  soft rate limit with a 20s primary + 20s fallback retry; failures preserve
+  photos/note/grams with **Retry** and **Enter manually**.
+- **Barcode** opens **Barcode scanner** with camera decode via the
+  cross-browser `barcode-detector` WASM ponyfill (`zxing-wasm`; never native
+  `window.BarcodeDetector`), plus manual **Barcode number** entry and
+  **Upload barcode image** fallback. `POST /api/barcode/lookup` checks Open
+  Food Facts first (6s timeout, `kJ / 4.184` conversion), falls back to
+  Tavily web search (6s, shared rate limit), then on a double miss prompts
+  **Photograph nutrition label** (jumps into Label Photo mode) or **Enter
+  manually**. Hits show per-100g nutrition + source, ask for **Grams eaten**,
+  and flow into **Preview & Confirm** (saved only on **Confirm & Save**, on
+  the viewed/backdated date) with **Save to Favorites/Pantry**.
+- **Voice** records in-app with `MediaRecorder` (no browser speech-recognition
+  API), auto-stops at 60s, enforces 3.5 MB/MIME limits, and posts
+  `{ audioBase64, mimeType, sizeBytes, durationSeconds }` to
+  `POST /api/ai/transcribe`. OpenRouter transcription uses `TRANSCRIPTION_MODEL`
+  (default `xiaomi/mimo-v2.6-flash`) with a 20s timeout and 1 automatic retry,
+  sharing the 20 req/min/session soft limit; the transcript fills the editable
+  **Meal description** box before **Estimate**. Failures retain the recording
+  in memory with **Retry transcription** while manual typing stays available.
+- Live golden-set check (opt-in, U1/U3): `tests/fixtures/phase3-golden-manifest.json`
+  defines Australian label (±1 kcal / ±0.1g macros) and meal (±20% kcal /
+  ±25% macros or ±4g under 15g) cases. With user-supplied photos at the
+  manifest paths and live keys in `.env.local`, run
+  `npm run eval:golden:phase3`; without them it exits with instructions and
+  calls nothing. Automated `npm run gate` / `npm run test:e2e` stay offline.
+
 ## Database
 
 Schema and down-migrations: `supabase/migrations/0001_phase1_up.sql` /
-`0001_phase1_down.sql`, plus `0002_phase2_up.sql` / `0002_phase2_down.sql`
-(adds/drops the non-secret `settings.ai_settings` jsonb column only).
+`0001_phase1_down.sql`, `0002_phase2_up.sql` / `0002_phase2_down.sql`
+(adds/drops the non-secret `settings.ai_settings` jsonb column only), and
+`0003_phase3_up.sql` / `0003_phase3_down.sql` (creates/drops
+`public.pantry_items` for Phase 3/4 Favorites/Pantry with per-100g metric
+nutrition, default serving grams, optional barcode, checks and barcode index).
 
 ```bash
 npx supabase start        # local stack (requires Docker; Podman may work)
@@ -113,18 +156,20 @@ and is **not** production persistence.
   vars above in the Vercel project, apply the Supabase migrations to the
   hosted project.
 - Rollback: in Vercel, promote the previous deployment; for schema
-  rollback run `0002_phase2_down.sql` (Phase 2 settings only, other tables
-  unaffected) and, for Phase 1, `0001_phase1_down.sql` (data loss — export
-  first via the Phase 4 CSV/JSON export once available).
+  rollback run `0003_phase3_down.sql` (drops `public.pantry_items` only),
+  `0002_phase2_down.sql` (Phase 2 settings only, other tables unaffected),
+  and, for Phase 1, `0001_phase1_down.sql` (data loss — export first via the
+  Phase 4 CSV/JSON export once available).
 - Free-tier checklist: Vercel Hobby, Supabase free project; verify usage in
   both dashboards after first deploy.
 
 ## Phase status
 
-Phases 1–2 (foundation + manual loop; AI text logging, search, correction,
-Settings switcher, golden-set harness) are implemented in this repository
-with automated evidence (`npm run gate`, `npm run test:e2e`). Deferred
-residuals tracked in `TASKS.md`: live-key golden run and on-device latency
-(MV-4/MV-6), live Postgres migration execution (MV-5), and physical-device
-checks (Phase 5). Photo/barcode/voice, history/gamification, and
-release-hardening work follow `ROADMAP.md` phases 3–5.
+Phases 1–3 (foundation + manual loop; AI text logging, search, correction,
+Settings switcher, golden-set harness; photo, barcode, and voice capture)
+are implemented in this repository with automated evidence (`npm run gate`,
+`npm run test:e2e`). Deferred residuals tracked in `TASKS.md`: live-key
+golden runs and on-device latency (MV-4/MV-6, P3-MV-2), live Postgres
+migration execution (MV-5, P3-MV-3), and physical-device checks including
+camera barcode scanning/voice (Phase 5, P3-MV-4). History/gamification and
+release-hardening work follow `ROADMAP.md` phases 4–5.

@@ -25,6 +25,15 @@ export interface AiConfig {
   fallback: ProviderSummary;
   providers: ProviderSummary[];
   timeoutMs: number;
+  visionTimeoutMs: number;
+}
+
+export interface TranscriptionConfig {
+  provider: "openrouter";
+  model: string;
+  baseUrl: string;
+  configured: boolean;
+  timeoutMs: number;
 }
 
 const DEFAULTS: Record<
@@ -100,6 +109,24 @@ export function resolveAiConfig(
     fallback,
     providers: [primary, fallback],
     timeoutMs: 15000,
+    visionTimeoutMs: 20000,
+  };
+}
+
+// Voice transcription config (P3-T5, AC-13; U5/Q-017). OpenRouter only,
+// server-only key, default model xiaomi/mimo-v2.6-flash overridable via
+// TRANSCRIPTION_MODEL with no code change. Never exposes key values.
+export function resolveTranscriptionConfig(
+  env: Record<string, string | undefined> = process.env,
+): TranscriptionConfig {
+  const defaultModel = "xiaomi/mimo-v2.6-flash";
+  const defaultBaseUrl = "https://openrouter.ai/api/v1";
+  return {
+    provider: "openrouter",
+    model: nonEmpty(env.TRANSCRIPTION_MODEL) ?? defaultModel,
+    baseUrl: stripTrailingSlash(nonEmpty(env.OPENROUTER_BASE_URL) ?? defaultBaseUrl),
+    configured: Boolean(nonEmpty(env.OPENROUTER_API_KEY)),
+    timeoutMs: 20000,
   };
 }
 
