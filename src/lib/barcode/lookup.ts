@@ -158,7 +158,8 @@ function parseTavilyNutrition(text: string): {
   const kcalPer100g = energyUnit === "kj" ? energyValue / 4.184 : energyValue;
 
   const proteinMatch = /\bprotein\b[^0-9]{0,12}(\d+(?:\.\d+)?)\s*g\b/i.exec(text);
-  const carbsMatch = /\bcarbohydrates?\b[^0-9]{0,12}(\d+(?:\.\d+)?)\s*g\b/i.exec(text);
+  const carbsMatch =
+    /\b(?:carbohydrates?|carbs?)\b[^0-9]{0,12}(\d+(?:\.\d+)?)\s*g\b/i.exec(text);
   const fatMatch = /\b(?:total\s+)?fat\b[^0-9]{0,12}(\d+(?:\.\d+)?)\s*g\b/i.exec(text);
   if (!proteinMatch || !carbsMatch || !fatMatch) return null;
   const proteinPer100g = Number(proteinMatch[1]);

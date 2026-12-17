@@ -67,10 +67,10 @@ interface PreviewPantryCandidate {
   name: string;
   brand?: string | null;
   barcode?: string | null;
-  kcalPer100g: number;
-  proteinPer100g: number;
-  carbsPer100g: number;
-  fatPer100g: number;
+  kcalPer100g: number | null;
+  proteinPer100g: number | null;
+  carbsPer100g: number | null;
+  fatPer100g: number | null;
   defaultServingGrams: number;
   assumptionNote?: string | null;
 }
@@ -84,6 +84,7 @@ interface PreviewState {
   originalEntryId?: string;
   originalKcal?: number;
   flaggedFields?: string[];
+  hasMissingRequiredValues?: boolean;
   pantryCandidate?: PreviewPantryCandidate | null;
 }
 
@@ -134,11 +135,51 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 function fieldDisplayName(field: string): string {
-  if (field === "proteinG" || field === "proteinPer100g") return "protein (g)";
-  if (field === "carbsG" || field === "carbsPer100g") return "carbs (g)";
-  if (field === "fatG" || field === "fatPer100g") return "fat (g)";
-  if (field === "kcal" || field === "kcalPer100g") return "calories (kcal)";
+  if (field === "proteinG" || field === "proteinPer100g" || field === "protein") return "protein (g)";
+  if (field === "carbsG" || field === "carbsPer100g" || field === "carbs") return "carbs (g)";
+  if (field === "fatG" || field === "fatPer100g" || field === "fat") return "fat (g)";
+  if (
+    field === "kcal" ||
+    field === "kcalPer100g" ||
+    field === "energyKjPer100g" ||
+    field === "energy"
+  ) {
+    return "calories (kcal)";
+  }
   return field;
+}
+
+function flaggedFieldToPreviewKey(field: string): "name" | "kcal" | "proteinG" | "carbsG" | "fatG" | null {
+  if (field === "kcal" || field === "kcalPer100g" || field === "energyKjPer100g" || field === "energy") {
+    return "kcal";
+  }
+  if (field === "proteinG" || field === "proteinPer100g" || field === "protein") return "proteinG";
+  if (field === "carbsG" || field === "carbsPer100g" || field === "carbs") return "carbsG";
+  if (field === "fatG" || field === "fatPer100g" || field === "fat") return "fatG";
+  return null;
+}
+
+function derivePantryCandidate(preview: PreviewState): PreviewPantryCandidate | null {
+  const candidate = preview.pantryCandidate;
+  if (!candidate) return null;
+  const item = preview.items[0];
+  if (!item) return candidate;
+  const grams = Number(item.grams);
+  if (!Number.isFinite(grams) || grams <= 0) return candidate;
+  const ratio = grams / 100;
+  const per100 = (raw: string, fallback: number | null): number | null => {
+    if (!raw.trim()) return fallback;
+    const total = Number(raw);
+    if (!Number.isFinite(total) || total < 0) return fallback;
+    return Math.round((total / ratio) * 100) / 100;
+  };
+  return {
+    ...candidate,
+    kcalPer100g: per100(item.kcal, candidate.kcalPer100g ?? null),
+    proteinPer100g: per100(item.proteinG, candidate.proteinPer100g ?? null),
+    carbsPer100g: per100(item.carbsG, candidate.carbsPer100g ?? null),
+    fatPer100g: per100(item.fatG, candidate.fatPer100g ?? null),
+  };
 }
 
 function previewHasMissingRequiredValues(items: PreviewItem[]): boolean {
@@ -187,6 +228,7 @@ function searchBadgeText(searchStatus: string): string {
   if (searchStatus === "web-backed") return "web-backed";
   if (searchStatus === "no-web-result") return "No web result found";
   if (searchStatus === "ai-only") return "AI-only";
+  if (searchStatus === "open-food-facts") return "Open Food Facts";
   return searchStatus;
 }
 
@@ -229,6 +271,11 @@ export default function Dashboard() {
   const [barcodeResult, setBarcodeResult] = useState<BarcodeLookupState | null>(null);
   const [barcodeGrams, setBarcodeGrams] = useState("");
   const [barcodePantryMsg, setBarcodePantryMsg] = useState<string | null>(null);
+  const [barcodeCameraActive, setBarcodeCameraActive] = useState(false);
+  const barcodeVideoRef = useRef<HTMLVideoElement | null>(null);
+  const barcodeStreamRef = useRef<MediaStream | null>(null);
+  const barcodeScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const barcodeScanBusyRef = useRef(false);
 
   // Phase 3 in-app voice capture state (P3-T8).
   const [voiceRecording, setVoiceRecording] = useState(false);
@@ -270,6 +317,64 @@ export default function Dashboard() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (barcodeScanTimerRef.current !== null) {
+        clearTimeout(barcodeScanTimerRef.current);
+        barcodeScanTimerRef.current = null;
+      }
+      if (barcodeStreamRef.current) {
+        for (const track of barcodeStreamRef.current.getTracks()) track.stop();
+        barcodeStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!barcodeCameraActive) return;
+    const video = barcodeVideoRef.current;
+    const stream = barcodeStreamRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    const playResult = video.play();
+    if (playResult && typeof playResult.catch === "function") playResult.catch(() => {});
+
+    let cancelled = false;
+    const scanFrame = async () => {
+      if (cancelled) return;
+      if (!barcodeScanBusyRef.current && video.readyState >= 2 && video.videoWidth > 0) {
+        barcodeScanBusyRef.current = true;
+        try {
+          const raw = await detectFirstBarcodeFromImage(video);
+          if (raw && !cancelled) {
+            setBarcodeInput(raw);
+            stopBarcodeCamera();
+            await runBarcodeLookup(raw);
+            return;
+          }
+        } catch {
+          // Decoder may not be ready yet; keep polling the live stream.
+        } finally {
+          barcodeScanBusyRef.current = false;
+        }
+      }
+      if (!cancelled) {
+        barcodeScanTimerRef.current = setTimeout(() => {
+          void scanFrame();
+        }, 250);
+      }
+    };
+    void scanFrame();
+    return () => {
+      cancelled = true;
+      if (barcodeScanTimerRef.current !== null) {
+        clearTimeout(barcodeScanTimerRef.current);
+        barcodeScanTimerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [barcodeCameraActive]);
 
   const totals = useMemo(() => {
     const entries = day?.entries ?? [];
@@ -472,6 +577,7 @@ export default function Dashboard() {
         flaggedFields: Array.isArray(data.flaggedFields)
           ? data.flaggedFields.filter((f): f is string => typeof f === "string")
           : [],
+        hasMissingRequiredValues: data.hasMissingRequiredValues === true,
         pantryCandidate:
           data.pantryCandidate &&
           typeof data.pantryCandidate === "object" &&
@@ -492,8 +598,50 @@ export default function Dashboard() {
     }
   }
 
+  function stopBarcodeCamera() {
+    if (barcodeScanTimerRef.current !== null) {
+      clearTimeout(barcodeScanTimerRef.current);
+      barcodeScanTimerRef.current = null;
+    }
+    barcodeScanBusyRef.current = false;
+    if (barcodeVideoRef.current) {
+      barcodeVideoRef.current.srcObject = null;
+    }
+    if (barcodeStreamRef.current) {
+      for (const track of barcodeStreamRef.current.getTracks()) track.stop();
+      barcodeStreamRef.current = null;
+    }
+    setBarcodeCameraActive(false);
+  }
+
+  async function startBarcodeCamera() {
+    setBarcodeError(null);
+    setBarcodePantryMsg(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setBarcodeError(
+        "Camera access is not available in this browser. Enter the barcode number manually or upload a barcode image.",
+      );
+      return;
+    }
+    stopBarcodeCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      barcodeStreamRef.current = stream;
+      setBarcodeCameraActive(true);
+    } catch {
+      setBarcodeCameraActive(false);
+      setBarcodeError(
+        "Camera access was denied or unavailable. Enter the barcode number manually or upload a barcode image.",
+      );
+    }
+  }
+
   async function runBarcodeLookup(rawOverride?: string) {
     const raw = rawOverride ?? barcodeInput;
+    stopBarcodeCamera();
     setBarcodeError(null);
     setBarcodePantryMsg(null);
     setBarcodeBusy(true);
@@ -577,10 +725,11 @@ export default function Dashboard() {
           assumptionNote: product.assumptionNote ?? "",
         },
       ],
-      searchStatus: result.source === "tavily" ? "web-backed" : "ai-only",
+      searchStatus: result.source === "tavily" ? "web-backed" : "open-food-facts",
       providerUsed: result.source,
       fallbackUsed: false,
       flaggedFields: [],
+      hasMissingRequiredValues: false,
       pantryCandidate: {
         name: product.name,
         brand: product.brand ?? null,
@@ -665,6 +814,7 @@ export default function Dashboard() {
   }
 
   async function startVoiceRecording() {
+    if (voiceRecording || recorderRef.current) return;
     setVoiceError(null);
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -711,11 +861,22 @@ export default function Dashboard() {
   }
 
   function updatePreviewItem(index: number, patch: Partial<PreviewItem>) {
-    setPreview((prev) =>
-      prev
-        ? { ...prev, items: prev.items.map((it, i) => (i === index ? { ...it, ...patch } : it)) }
-        : prev,
-    );
+    setPreview((prev) => {
+      if (!prev) return prev;
+      const items = prev.items.map((it, i) => (i === index ? { ...it, ...patch } : it));
+      const next: PreviewState = { ...prev, items };
+      if (next.hasMissingRequiredValues && !previewHasMissingRequiredValues(items)) {
+        const flaggedKeys = new Set<string>(
+          (next.flaggedFields ?? [])
+            .map((field) => flaggedFieldToPreviewKey(field))
+            .filter((key): key is NonNullable<typeof key> => key !== null),
+        );
+        const touchesFlagged =
+          flaggedKeys.size === 0 || Object.keys(patch).some((key) => flaggedKeys.has(key));
+        if (touchesFlagged) next.hasMissingRequiredValues = false;
+      }
+      return next;
+    });
   }
 
   function removePreviewItem(index: number) {
@@ -953,6 +1114,27 @@ export default function Dashboard() {
         <section className="card" style={{ padding: 16, marginTop: 16 }}>
           <h2 style={{ marginTop: 0, fontSize: 17 }}>Barcode scanner</h2>
           <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {barcodeCameraActive ? (
+                <button type="button" onClick={stopBarcodeCamera}>
+                  Stop camera
+                </button>
+              ) : (
+                <button type="button" onClick={() => void startBarcodeCamera()}>
+                  Start camera scan
+                </button>
+              )}
+            </div>
+            {barcodeCameraActive ? (
+              <video
+                ref={barcodeVideoRef}
+                autoPlay
+                muted
+                playsInline
+                aria-label="Barcode camera preview"
+                style={{ width: "100%", maxHeight: 240, borderRadius: 8, background: "#000", objectFit: "cover" }}
+              />
+            ) : null}
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
               Barcode number
               <input
@@ -979,7 +1161,13 @@ export default function Dashboard() {
               >
                 Look up barcode
               </button>
-              <button type="button" onClick={() => setBarcodeOpen(false)}>
+              <button
+                type="button"
+                onClick={() => {
+                  stopBarcodeCamera();
+                  setBarcodeOpen(false);
+                }}
+              >
                 Close barcode panel
               </button>
             </div>
@@ -995,6 +1183,7 @@ export default function Dashboard() {
                   <button
                     type="button"
                     onClick={() => {
+                      stopBarcodeCamera();
                       setPhotoMode("label");
                       setPhotoError(null);
                       setPhotoOpen(true);
@@ -1121,7 +1310,23 @@ export default function Dashboard() {
           onCancel={() => { setPreview(null); setCorrectingEntry(null); }}
           onConfirm={() => void confirmPreview()}
           onSavePantry={async (candidate) => {
-            await savePantryItemAction(candidate);
+            const per100 = (value: number | null, field: string): number => {
+              if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+                throw new Error(`Fill in a valid ${field} per 100g value before saving to Favorites/Pantry.`);
+              }
+              return value;
+            };
+            await savePantryItemAction({
+              name: candidate.name,
+              brand: candidate.brand ?? null,
+              barcode: candidate.barcode ?? null,
+              kcalPer100g: per100(candidate.kcalPer100g, "calories"),
+              proteinPer100g: per100(candidate.proteinPer100g, "protein"),
+              carbsPer100g: per100(candidate.carbsPer100g, "carbs"),
+              fatPer100g: per100(candidate.fatPer100g, "fat"),
+              defaultServingGrams: candidate.defaultServingGrams,
+              assumptionNote: candidate.assumptionNote ?? null,
+            });
           }}
           onRetake={() => {
             setPreview(null);
@@ -1234,7 +1439,7 @@ export default function Dashboard() {
       <SettingsPanel day={day} onSaved={refresh} />
 
       {/* Bottom thumb-zone input bar (AC-8): text composer + Force web
-          search toggle; Photo/Barcode/Voice remain labelled for Phase 3 */}
+          search toggle, Manual entry link, and Photo/Barcode/Voice capture */}
       <div
         style={{
           position: "fixed", left: 0, right: 0, bottom: 0, padding: "10px 12px calc(10px + env(safe-area-inset-bottom))",
@@ -1275,6 +1480,7 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => {
+              stopBarcodeCamera();
               setPhotoOpen(true);
               setBarcodeOpen(false);
               setPhotoError(null);
@@ -1328,7 +1534,9 @@ function PreviewConfirmPanel({
     }),
     { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
   );
-  const missingRequired = previewHasMissingRequiredValues(preview.items);
+  const missingRequired =
+    previewHasMissingRequiredValues(preview.items) || preview.hasMissingRequiredValues === true;
+  const effectivePantryCandidate = derivePantryCandidate(preview);
   const field = (label: string, el: React.ReactNode) => (
     <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
       {label}
@@ -1419,14 +1627,15 @@ function PreviewConfirmPanel({
             Retake photo
           </button>
         ) : null}
-        {preview.pantryCandidate ? (
+        {effectivePantryCandidate ? (
           <button
             type="button"
+            disabled={missingRequired}
             onClick={async () => {
-              if (!preview.pantryCandidate) return;
+              if (!effectivePantryCandidate || missingRequired) return;
               setPantryMsg(null);
               try {
-                await onSavePantry(preview.pantryCandidate);
+                await onSavePantry(effectivePantryCandidate);
                 setPantryMsg("Saved to Favorites/Pantry.");
               } catch {
                 setPantryMsg("Could not save to Favorites/Pantry.");
@@ -1901,7 +2110,7 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
 
       <h3 style={{ fontSize: 15 }}>My Food Defaults</h3>
       <p className="muted" style={{ fontSize: 13 }}>
-        Region: Australia. Actively used by AI estimation and correction prompts in Phase 2.
+        Region: Australia. Actively used by AI estimation, correction, and meal photo prompts.
       </p>
       <div style={{ display: "grid", gap: 8 }}>
         <label>Meat &amp; vegetables measured
@@ -2023,7 +2232,7 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
       <p className="muted" style={{ fontSize: 12, marginTop: 16 }}>
         AI provider keys are configured server-side via environment variables; the
         switcher above stores only non-secret provider/model overrides. Voice
-        transcription arrives in Phase 3.
+        transcription runs server-side through OpenRouter when configured.
       </p>
     </section>
   );

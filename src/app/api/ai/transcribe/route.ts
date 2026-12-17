@@ -1,7 +1,12 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, sessionCookieOptions, validateSession } from "@/lib/auth";
-import { transcribeAudio, validateAudioUpload } from "@/lib/ai/transcribe";
+import {
+  AUDIO_MAX_BYTES,
+  decodedBase64Bytes,
+  transcribeAudio,
+  validateAudioUpload,
+} from "@/lib/ai/transcribe";
 import { hashToken } from "@/lib/session";
 
 export const maxDuration = 60;
@@ -43,6 +48,14 @@ export async function POST(request: Request) {
       sizeBytes: typeof body?.sizeBytes === "number" ? body.sizeBytes : 0,
       durationSeconds: typeof body?.durationSeconds === "number" ? body.durationSeconds : 0,
     });
+    const decodedBytes = decodedBase64Bytes(audioBase64);
+    if (decodedBytes <= 0) {
+      throw new Error("Audio recording data must be non-empty.");
+    }
+    if (decodedBytes > AUDIO_MAX_BYTES) {
+      throw new Error("Audio recording must be at most 3.5 MB (U5).");
+    }
+    validated = { ...validated, sizeBytes: Math.max(validated.sizeBytes, decodedBytes) };
   } catch (err) {
     return errorResponse(token, 400, {
       error: err instanceof Error ? err.message : "Invalid audio recording.",

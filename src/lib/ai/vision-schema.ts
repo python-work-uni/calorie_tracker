@@ -103,11 +103,20 @@ export function validatePhotoRequest(payload: unknown): ValidatedPhotoRequest {
     }
     const dataBase64 = typeof item.dataBase64 === "string" ? item.dataBase64 : "";
     if (!dataBase64.trim()) throw new Error("Each photo must include base64 image data.");
-    const sizeBytes =
-      typeof item.sizeBytes === "number" && Number.isFinite(item.sizeBytes)
-        ? item.sizeBytes
-        : base64ApproxBytes(dataBase64);
-    if (sizeBytes <= 0) throw new Error("Each photo must be non-empty.");
+    const decodedBytes = base64ApproxBytes(dataBase64);
+    const declaredBytes =
+      item.sizeBytes === undefined || item.sizeBytes === null
+        ? null
+        : typeof item.sizeBytes === "number" && Number.isFinite(item.sizeBytes)
+          ? item.sizeBytes
+          : NaN;
+    if (declaredBytes !== null && (Number.isNaN(declaredBytes) || declaredBytes <= 0)) {
+      throw new Error("Each photo must be non-empty.");
+    }
+    if (decodedBytes <= 0) throw new Error("Each photo must be non-empty.");
+    // Never trust a client-supplied sizeBytes over the actual decoded payload:
+    // both the encoded bytes and the claimed size must fit the U5 budget.
+    const sizeBytes = Math.max(decodedBytes, declaredBytes ?? 0);
     if (sizeBytes > PHOTO_MAX_BYTES) {
       throw new Error("Each photo must be at most 1 MB after compression (U5).");
     }
@@ -214,12 +223,34 @@ export function validateLabelExtraction(payload: unknown): LabelExtraction {
 const NUTRIENT_FIELD_MAP: Array<{
   key: "kcal" | "proteinG" | "carbsG" | "fatG";
   per100: "kcalPer100g" | "proteinPer100g" | "carbsPer100g" | "fatPer100g";
+  aliases: string[];
 }> = [
-  { key: "kcal", per100: "kcalPer100g" },
-  { key: "proteinG", per100: "proteinPer100g" },
-  { key: "carbsG", per100: "carbsPer100g" },
-  { key: "fatG", per100: "fatPer100g" },
+  {
+    key: "kcal",
+    per100: "kcalPer100g",
+    aliases: ["kcalPer100g", "energyKjPer100g", "kcal", "energyKj", "energy"],
+  },
+  {
+    key: "proteinG",
+    per100: "proteinPer100g",
+    aliases: ["proteinPer100g", "proteinG", "protein"],
+  },
+  {
+    key: "carbsG",
+    per100: "carbsPer100g",
+    aliases: ["carbsPer100g", "carbsG", "carbs", "carbohydrate", "carbohydrates"],
+  },
+  {
+    key: "fatG",
+    per100: "fatPer100g",
+    aliases: ["fatPer100g", "fatG", "fat"],
+  },
 ];
+
+function listHasField(list: string[], names: string[]): boolean {
+  const normalized = new Set(list.map((entry) => entry.trim().toLowerCase()));
+  return names.some((name) => normalized.has(name.toLowerCase()));
+}
 
 export function scaleLabelToItem(label: LabelExtraction, gramsEaten: number): ScaledLabelResult {
   if (typeof gramsEaten !== "number" || !Number.isFinite(gramsEaten) || gramsEaten <= 0) {
@@ -239,16 +270,33 @@ export function scaleLabelToItem(label: LabelExtraction, gramsEaten: number): Sc
     unit: null,
     assumptionNote: label.assumptionNote,
   };
+  const pantryCandidate: LabelPantryCandidate = {
+    name: label.name,
+    brand: label.brand,
+    barcode: null,
+    kcalPer100g: label.kcalPer100g,
+    proteinPer100g: label.proteinPer100g,
+    carbsPer100g: label.carbsPer100g,
+    fatPer100g: label.fatPer100g,
+    defaultServingGrams: label.defaultServingGrams,
+    assumptionNote: label.assumptionNote,
+  };
 
   const flaggedSet = new Set<string>();
   let missing = false;
   for (const field of NUTRIENT_FIELD_MAP) {
     const value = label[field.per100];
-    const unreadable = label.unreadableFields.includes(field.per100);
-    const lowConfidence = label.lowConfidenceFields.includes(field.per100);
+    const unreadable =
+      listHasField(label.unreadableFields, [field.per100, field.key, ...field.aliases]);
+    const lowConfidence =
+      listHasField(label.lowConfidenceFields, [field.per100, field.key, ...field.aliases]);
     if (value === null || unreadable) {
+      // An unreadable field is never invented or trusted from a numeric guess:
+      // keep both the scaled item and per-100g pantry metadata null.
       flaggedSet.add(field.key);
       missing = true;
+      item[field.key] = null;
+      pantryCandidate[field.per100] = null;
     } else if (lowConfidence) {
       flaggedSet.add(field.key);
     }
@@ -258,17 +306,7 @@ export function scaleLabelToItem(label: LabelExtraction, gramsEaten: number): Sc
     item,
     flaggedFields: [...flaggedSet],
     hasMissingRequiredValues: missing,
-    pantryCandidate: {
-      name: label.name,
-      brand: label.brand,
-      barcode: null,
-      kcalPer100g: label.kcalPer100g,
-      proteinPer100g: label.proteinPer100g,
-      carbsPer100g: label.carbsPer100g,
-      fatPer100g: label.fatPer100g,
-      defaultServingGrams: label.defaultServingGrams,
-      assumptionNote: label.assumptionNote,
-    },
+    pantryCandidate,
   };
 }
 

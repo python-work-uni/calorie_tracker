@@ -331,9 +331,9 @@ export function savePantryItem(input: PantryItemInput): PantryItem {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name) throw new Error("Pantry item name must be non-empty.");
   const kcalPer100g = pantryNumber(input.kcalPer100g, "kcalPer100g");
-  const proteinPer100g = pantryNumber(input.proteinPer100g ?? 0, "proteinPer100g");
-  const carbsPer100g = pantryNumber(input.carbsPer100g ?? 0, "carbsPer100g");
-  const fatPer100g = pantryNumber(input.fatPer100g ?? 0, "fatPer100g");
+  const proteinPer100g = pantryNumber(input.proteinPer100g, "proteinPer100g");
+  const carbsPer100g = pantryNumber(input.carbsPer100g, "carbsPer100g");
+  const fatPer100g = pantryNumber(input.fatPer100g, "fatPer100g");
   const defaultServingGrams = pantryNumber(
     input.defaultServingGrams,
     "defaultServingGrams",

@@ -150,6 +150,23 @@ test("AC-34/U5/P3-T2/P3-T4/P3-T5: authenticated Phase 3 routes reject over-limit
   expect(tooManyPhotos.status()).toBe(400);
   expect(((await tooManyPhotos.json()) as { code?: unknown }).code).toBe("VALIDATION_ERROR");
 
+  // Decoded photo bytes over U5 1 MB cap with spoofed small sizeBytes -> 400 VALIDATION_ERROR.
+  const oversizedPhoto = await api.post("/api/ai/photo", {
+    data: {
+      mode: "meal",
+      photos: [
+        {
+          mimeType: "image/jpeg",
+          dataBase64: Buffer.alloc(1_100_000, 1).toString("base64"),
+          sizeBytes: 100,
+        },
+      ],
+    },
+    headers: { Cookie: cookie },
+  });
+  expect(oversizedPhoto.status()).toBe(400);
+  expect(((await oversizedPhoto.json()) as { code?: unknown }).code).toBe("VALIDATION_ERROR");
+
   // Valid photo request with zero provider keys -> 502 AI_PROVIDER_FAILED, saves nothing.
   const failedPhoto = await api.post("/api/ai/photo", {
     data: { mode: "meal", photos: [tinyPhoto], note: "ghostphotoprobe" },
@@ -178,6 +195,19 @@ test("AC-34/U5/P3-T2/P3-T4/P3-T5: authenticated Phase 3 routes reject over-limit
   });
   expect(tooLongAudio.status()).toBe(400);
   expect(((await tooLongAudio.json()) as { code?: unknown }).code).toBe("VALIDATION_ERROR");
+
+  // Decoded audio bytes over U5 3.5 MB cap with spoofed small sizeBytes -> 400 VALIDATION_ERROR.
+  const oversizedAudio = await api.post("/api/ai/transcribe", {
+    data: {
+      audioBase64: Buffer.alloc(3_700_000, 2).toString("base64"),
+      mimeType: "audio/webm",
+      sizeBytes: 100,
+      durationSeconds: 5,
+    },
+    headers: { Cookie: cookie },
+  });
+  expect(oversizedAudio.status()).toBe(400);
+  expect(((await oversizedAudio.json()) as { code?: unknown }).code).toBe("VALIDATION_ERROR");
 
   // Valid audio request with zero OpenRouter key -> 502 TRANSCRIPTION_FAILED, saves nothing.
   const failedAudio = await api.post("/api/ai/transcribe", {
@@ -465,6 +495,101 @@ test("AC-11/AC-34/P3-T6: unreadable label field is flagged and blocks Confirm un
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(previewSection(page)).toBeVisible();
   await expect(page.getByLabel("Preview item 1 name")).toHaveValue("recovered photo snack");
+});
+
+test("AC-11/AC-22/AC-34/P3-T6: unreadable label kcal blocks Save to Favorites/Pantry until filled manually, then saves corrected values", async ({
+  page,
+}) => {
+  await page.route("**/api/ai/photo", async (route) => {
+    await fulfillJson(route, {
+      mode: "label",
+      items: [
+        {
+          name: "unreadable pantry probe",
+          kcal: null,
+          proteinG: 5,
+          carbsG: 10,
+          fatG: 2,
+          grams: 50,
+          quantity: null,
+          unit: null,
+          assumptionNote: "calories row unreadable on label",
+        },
+      ],
+      flaggedFields: ["kcal"],
+      hasMissingRequiredValues: true,
+      pantryCandidate: {
+        name: "unreadable pantry probe",
+        brand: "Probe Foods",
+        barcode: null,
+        kcalPer100g: null,
+        proteinPer100g: 10,
+        carbsPer100g: 20,
+        fatPer100g: 4,
+        defaultServingGrams: 100,
+        assumptionNote: "calories row unreadable on label",
+      },
+      providerUsed: "opencode_go",
+      fallbackUsed: false,
+    });
+  });
+
+  await signIn(page);
+  await page.getByRole("button", { name: "Photo", exact: true }).click();
+  const panel = photoSection(page);
+  await panel.getByRole("button", { name: "Nutrition label" }).click();
+  await panel.getByLabel("Add photos").setInputFiles({
+    name: "unreadable.png",
+    mimeType: "image/png",
+    buffer: TINY_PNG,
+  });
+  await panel.getByLabel("Grams eaten").fill("50");
+  await panel.getByRole("button", { name: "Analyze photo", exact: true }).click();
+
+  const preview = previewSection(page);
+  await expect(preview).toBeVisible();
+  await expect(page.getByLabel("Preview item 1 calories (kcal)")).toHaveValue("");
+  const savePantry = preview.getByRole("button", { name: "Save to Favorites/Pantry" });
+  await expect(savePantry).toBeDisabled();
+
+  await page.getByLabel("Preview item 1 calories (kcal)").fill("125");
+  await expect(savePantry).toBeEnabled();
+  await savePantry.click();
+  await expect(preview).toContainText(/saved to (favorites|pantry)/i);
+});
+
+test("AC-12/P3-T7: Barcode scanner starts a live camera video stream and keeps manual/upload fallbacks", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async (constraints: unknown) => {
+          (window as unknown as Record<string, unknown>).__barcodeConstraints = constraints;
+          return new MediaStream();
+        },
+      },
+    });
+  });
+
+  await signIn(page);
+  await page.getByRole("button", { name: "Barcode", exact: true }).click();
+  const scanner = barcodeSection(page);
+  await scanner.getByRole("button", { name: "Start camera scan" }).click();
+
+  const preview = scanner.locator('video[aria-label="Barcode camera preview"]');
+  await expect(preview).toBeVisible();
+  const constraints = (await page.evaluate(
+    () => (window as unknown as Record<string, unknown>).__barcodeConstraints,
+  )) as { video?: unknown; audio?: unknown } | undefined;
+  expect(constraints?.video).toBeTruthy();
+  expect(constraints?.audio).toBe(false);
+
+  await scanner.getByRole("button", { name: "Stop camera" }).click();
+  await expect(preview).toBeHidden();
+  await expect(scanner.getByLabel("Barcode number")).toBeAttached();
+  await expect(scanner.getByLabel("Upload barcode image")).toBeAttached();
 });
 
 test("AC-8/AC-12/AC-14/AC-15/AC-22/AC-23/AC-24/AC-33/P3-T7: Barcode manual entry supports OFF & Tavily hits -> per-100g -> grams -> Preview & Confirm + Pantry on backdated day", async ({

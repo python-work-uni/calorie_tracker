@@ -41,6 +41,12 @@ export function normalizeAudioMimeType(mimeType: string): string {
   return mimeType.split(";")[0].trim().toLowerCase();
 }
 
+export function decodedBase64Bytes(dataBase64: string): number {
+  const trimmed = dataBase64.replace(/\s+/g, "");
+  const padding = trimmed.endsWith("==") ? 2 : trimmed.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((trimmed.length * 3) / 4) - padding);
+}
+
 export function validateAudioUpload(meta: AudioUploadMeta): ValidatedAudioUpload {
   if (!meta || typeof meta !== "object") {
     throw new Error("Audio upload must be an object.");
@@ -155,6 +161,18 @@ export async function transcribeAudio(
     sizeBytes: input.sizeBytes,
     durationSeconds: input.durationSeconds,
   });
+  if (typeof input.audioBase64 !== "string" || !input.audioBase64.trim()) {
+    throw new Error("Audio recording data must be non-empty.");
+  }
+  const decodedBytes = decodedBase64Bytes(input.audioBase64);
+  if (decodedBytes <= 0) {
+    throw new Error("Audio recording data must be non-empty.");
+  }
+  if (decodedBytes > AUDIO_MAX_BYTES) {
+    throw new Error("Audio recording must be at most 3.5 MB (U5).");
+  }
+  validated.sizeBytes = Math.max(validated.sizeBytes, decodedBytes);
+
   const env = deps.env ?? process.env;
   const config = resolveTranscriptionConfig(env);
   if (!config.configured) {
@@ -171,9 +189,6 @@ export async function transcribeAudio(
       "TRANSCRIPTION_FAILED",
       "Voice transcription is not configured right now. Your recording was kept — you can retry or type your meal manually.",
     );
-  }
-  if (typeof input.audioBase64 !== "string" || !input.audioBase64.trim()) {
-    throw new Error("Audio recording data must be non-empty.");
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
