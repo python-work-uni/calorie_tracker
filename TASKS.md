@@ -1,10 +1,12 @@
 # Project tasks
 
-Current phase: **Phase 4: History, favourites, trends, and gamification**
-(`P4-T1`–`P4-T8` implemented and recorded under `## Completed` below; pending
-`/verify`). Phase 5 remains outlined in `ROADMAP.md`; completed Phases 1–4
-(including Phase 2–4 reference contracts below and deferred manual/Phase 5
-residuals) are recorded under `## Completed`. Tasks are marked complete during
+## Current phase
+
+(none — ready for next phase)
+
+Phase 5 remains outlined in `ROADMAP.md`; completed Phases 1–4 (including
+Phase 2–4 reference contracts and deferred manual/Phase 5 residuals) are
+recorded below and under `## Completed`. Tasks are marked complete during
 `/implement`, only after their cited acceptance criteria and required
 validation pass.
 
@@ -482,23 +484,34 @@ together if a different shape is chosen):
 
 ## Completed
 
-### Phase 4: History, favourites, trends, and gamification (implemented 2026-12-18, pending `/verify`)
+### Phase 4: History, favourites, trends, and gamification (completed and verified 2026-12-18, commit `c696fea`)
 
-Implemented P4-T1 to P4-T8 (`supabase/migrations/0004_phase4_up/down.sql`,
+Verified `PASS` at commit `c696fea` (2026-12-18; verification report:
+`.pipeline/verify-c696fea.md`). Verified acceptance criteria: AC-2, AC-3,
+AC-11, AC-17, AC-19, AC-22, AC-23, AC-24, AC-25, AC-26, AC-27, AC-30, AC-31,
+AC-32. Implemented P4-T1 to P4-T8 (`supabase/migrations/0004_phase4_up/down.sql`,
 `src/lib/store.ts` Phase 4 persistence, `src/lib/favorites.ts`,
 `src/lib/trends.ts`, `src/lib/gamification.ts`, `src/lib/export.ts`,
 `src/app/api/export/route.ts`, session-guarded Phase 4 Server Actions in
 `src/app/actions.ts`, gamification strip + collapsible Favorites & Recent
 panel + History & Trends/weight log/export UI in `src/app/Dashboard.tsx`,
-README Phase 4 docs). Evidence at implementation: `npm run gate` PASS
-(lint 0 errors, typecheck 0 errors, 107/107 unit tests including all 17
-Phase 4 acceptance tests, production build clean); `npm run test:e2e`
-36/36 PASS (Phase 1: 9, Phase 2: 11, Phase 3: 11, Phase 4: 5);
-`.next/static/` secrets grep clean. **Deferred residuals — never recorded
-as passed:** P4-MV-1 mobile 412x915 light/AMOLED visual check, P4-MV-2
-spreadsheet/CSV/JSON inspection, and P4-MV-3 live Supabase
-`0004_phase4_up/down.sql` execution (no Postgres provisioned at
-`/implement` time; automated migration file-content test only).
+README Phase 4 docs) plus `c696fea` verify-fix batch (device-local `todayLocalDate`
+for cross-timezone gamification and weight auto-recalc, clearing stale
+`manualGoal` on auto-recalc, refreshing open Favorites panel on Pantry save,
+and cross-timezone regression tests). Verified evidence at `c696fea`:
+`npm run gate` PASS (`eslint` 0 errors, `tsc --noEmit` 0 errors, 109/109 unit
+tests including Phase 4 acceptance + verify-fix tests, `next build` clean);
+`npm run test:e2e` 37/37 PASS (Phase 1: 9, Phase 2: 11, Phase 3: 11,
+Phase 4: 6); `.next/static/` secrets grep clean; live production `next start`
+(`TZ=UTC`) auth/revocation + `/api/export` (401/400/200 attachment/no-store
+CSV & JSON with zero secrets), 412x915 light/AMOLED true-black (`rgb(0, 0, 0)`)
+zero-overflow probe (`P4-MV-1` emulation PASS; `P4-MV-2` CSV/JSON payload
+PASS), and cross-timezone `Pacific/Kiritimati` Playwright probe PASS.
+**Deferred residuals — never recorded as passed:** P4-MV-3 live Supabase
+`0004_phase4_up/down.sql` execution + `supabase db lint`/`db reset` (no
+Postgres provisioned; automated migration file-content test only) and
+physical Samsung Galaxy S26 Plus device/spreadsheet visual check deferred
+to Phase 5 (U1/U6).
 
 #### Approved Phase 4 decisions (from `ROADMAP.md` and `SPEC.md`)
 

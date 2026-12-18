@@ -180,7 +180,12 @@ Firefox/Chrome/Brave device checks) remain tracked in `TASKS.md`.
 - Manual: device pass on S26 Plus in Firefox (primary), Chrome, and Brave
   for each capture method, including low-light and multi-item labels.
 
-## Phase 4: History, favourites, trends, and gamification
+## Phase 4: History, favourites, trends, and gamification [DONE]
+
+Status: **Completed** — verified `PASS` at commit `c696fea` (2026-12-18;
+verification report: `.pipeline/verify-c696fea.md`). Verified acceptance
+criteria: AC-2, AC-3, AC-11, AC-17, AC-19, AC-22, AC-23, AC-24, AC-25, AC-26,
+AC-27, AC-30, AC-31, AC-32.
 
 ### Outcome
 
@@ -198,6 +203,11 @@ layer, without cluttering the minimal UI.
 - Gamification: logging streak counter, weekly target-hit dots, 7/14/30-day
   milestone badges (AC-32), using the streak/target-hit definitions in
   Unresolved decision U2 (approved with this plan on 2026-12-15).
+
+Completed and archived in `TASKS.md` (`P4-T1`–`P4-T8`, verified `PASS` at
+commit `c696fea` on 2026-12-18; see `.pipeline/verify-c696fea.md`). Deferred
+manual/Phase 5 residual (`P4-MV-3` live Postgres migration execution and
+physical-device pass) remains tracked in `TASKS.md`.
 
 ### Dependencies and risks
 
