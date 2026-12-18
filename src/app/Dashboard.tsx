@@ -317,7 +317,8 @@ export default function Dashboard() {
 
   const load = useCallback(async (d: string) => {
     try {
-      const [dayView, trendsView] = await Promise.all([getDay(d), getTrendsView(d)]);
+      const deviceToday = todayKey();
+      const [dayView, trendsView] = await Promise.all([getDay(d, deviceToday), getTrendsView(d)]);
       setDay(dayView);
       setTrends(trendsView);
       setTrendsError(null);
@@ -338,13 +339,14 @@ export default function Dashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    getDay(todayKey())
+    const initialToday = todayKey();
+    getDay(initialToday, initialToday)
       .then((d) => {
         if (!cancelled) {
           setDay(d);
           setError(null);
           applyThemeSetting(d.settings.theme);
-          void getTrendsView(todayKey())
+          void getTrendsView(initialToday)
             .then((view) => {
               if (!cancelled) setTrends(view);
             })
@@ -1385,6 +1387,9 @@ export default function Dashboard() {
                           assumptionNote: barcodeResult.product.assumptionNote ?? null,
                         });
                         setBarcodePantryMsg("Saved to Favorites/Pantry.");
+                        if (favoritesOpen || favoritesData !== null) {
+                          void loadFavorites();
+                        }
                       } catch {
                         setBarcodePantryMsg("Could not save to Favorites/Pantry.");
                       }
@@ -1458,6 +1463,9 @@ export default function Dashboard() {
               defaultServingGrams: candidate.defaultServingGrams,
               assumptionNote: candidate.assumptionNote ?? null,
             });
+            if (favoritesOpen || favoritesData !== null) {
+              void loadFavorites();
+            }
           }}
           onRetake={() => {
             setPreview(null);
@@ -2037,10 +2045,12 @@ function HistoryTrendsSection({
       return;
     }
     try {
+      const deviceToday = todayKey();
       await logWeightCheckIn({
-        localDate: checkInDate || todayKey(),
+        localDate: checkInDate || deviceToday,
         weightKg: kg,
         note: weightNote.trim() || null,
+        todayLocalDate: deviceToday,
       });
       await onChanged();
     } catch (err) {

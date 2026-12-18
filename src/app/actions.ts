@@ -65,8 +65,14 @@ import {
 } from "@/lib/trends";
 import type { GoalSelection, TdeeProfile } from "@/lib/tdee";
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 function todayLocalDate(): string {
   return localDateKey(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
+function resolveDeviceToday(candidate?: string): string {
+  return candidate && ISO_DATE_RE.test(candidate) ? candidate : todayLocalDate();
 }
 
 async function requireSession(): Promise<void> {
@@ -110,7 +116,7 @@ export interface ConfirmedAiItem {
   assumptionNote?: string | null;
 }
 
-export async function getDay(localDate: string): Promise<DayView> {
+export async function getDay(localDate: string, deviceToday?: string): Promise<DayView> {
   await requireSession();
   const settings = getSettings();
   // Snapshot for the date if one was frozen; otherwise materialise the
@@ -143,7 +149,7 @@ export async function getDay(localDate: string): Promise<DayView> {
       entries: listAllEntries(),
       snapshots: listSnapshots(),
       currentGoal: currentTarget(),
-      todayLocalDate: todayLocalDate(),
+      todayLocalDate: resolveDeviceToday(deviceToday),
     }),
   };
 }
@@ -462,9 +468,14 @@ export async function logWeightCheckIn(input: {
   localDate: string;
   weightKg: number;
   note?: string | null;
+  todayLocalDate?: string;
 }): Promise<WeightCheckIn> {
   await requireSession();
-  const record = saveWeightCheckIn(input);
+  const record = saveWeightCheckIn({
+    localDate: input.localDate,
+    weightKg: input.weightKg,
+    note: input.note,
+  });
   const settings = getSettings();
   const checkIns = listWeightCheckIns();
   const latest = checkIns[checkIns.length - 1];
@@ -480,7 +491,12 @@ export async function logWeightCheckIn(input: {
       settings.tdeeGoalSelection,
       record.weightKg,
     );
-    setGoalForDate(todayLocalDate(), recalculated);
+    const effectiveToday = resolveDeviceToday(input.todayLocalDate);
+    setGoalForDate(effectiveToday, recalculated);
+    updateSettings({
+      manualGoal: null,
+      tdeeProfile: { ...settings.tdeeProfile, weightKg: record.weightKg },
+    });
   }
   return record;
 }
