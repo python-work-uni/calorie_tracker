@@ -2,13 +2,182 @@
 
 ## Current phase
 
-(none — ready for next phase)
+**Phase 5 — Release readiness** (planned 2026-12-22, awaiting Board plan
+approval; branch `factory/phase-5` from `ddeeb29`)
 
-Phase 5 remains outlined in `ROADMAP.md`; completed Phases 1–4 (including
-Phase 2–4 reference contracts and deferred manual/Phase 5 residuals) are
-recorded below and under `## Completed`. Tasks are marked complete during
-`/implement`, only after their cited acceptance criteria and required
-validation pass.
+Phase 5 executes the Board-approved **offline/code-ready** scope (2026-12-22):
+everything that can be built and proven locally/offline is in scope below,
+while live cloud deployment, live SQL runs, live golden sets, and physical
+device checks are captured as a user-executed release checklist and are
+never recorded as passed.
+
+Completed Phases 1–4 (including Phase 2–4 reference contracts and deferred
+manual/Phase 5 residuals) are recorded below and under `## Completed`. Tasks
+are marked complete during `/implement`, only after their cited acceptance
+criteria and required validation pass.
+
+## Approved Phase 5 decisions (2026-12-22)
+
+1. **U1 — Phase 5 scope (approved 2026-12-22): Option (a) offline/code-ready.**
+   - Ship the Supabase persistence adapter, full security/revocation and
+     secrets-audit suite, performance pass, PWA hardening, AC-1..AC-35
+     evidence matrix, and deployment/rollback/passcode-reset runbook in this
+     automated run.
+   - Explicitly defer to a user-executed release checklist (`RELEASE_CHECKLIST.md`):
+     live cloud deployment and free-tier verification (AC-4), Vercel/Supabase
+     rollback rehearsal, live golden sets (`MV-4`, `MV-6`, `P3-MV-2`), live
+     SQL migration runs (`MV-5`, `P3-MV-3`, `P4-MV-3`), and physical S26 Plus
+     U6 device checks (AC-1 completion, `P3-MV-4`, `P4-MV-1`, `P4-MV-2`).
+2. **Supabase production persistence adapter (approved 2026-12-22): Option (a) zero-dependency PostgREST `fetch`.**
+   - Wire a PostgREST `fetch` backend against `SUPABASE_URL` +
+     `SUPABASE_SERVICE_ROLE_KEY` into the store (no `@supabase/supabase-js`
+     dependency), make store operations async, and keep the existing
+     process-local in-memory fallback when those env vars are unset for
+     offline CI/tests/dev. Unit tests inject `fetchImpl`, matching the
+     AI/search client pattern.
+3. **U6 — PWA service worker (approved 2026-12-22): Option (a) minimal online-only service worker.**
+   - Add a minimal online-only service worker (network pass-through `fetch`
+     handler + clean offline notice, zero offline data caching) to maximize
+     WebAPK/install-prompt compatibility across Firefox Android, Chrome, and
+     Brave, while AC-4 remains strictly online-only.
+4. **U5 — Phase 5 performance-pass thresholds (approved 2026-12-22):**
+   - **<=300 ms p95** local round-trip for repeat logging (Favorites/Pantry/
+     Recent, zero AI) and manual entry.
+   - **<=1,500 ms** total client-side resize/compression for up to 4 photos
+     (<=1600px long edge, <=1 MB each, <=3.5 MB total).
+   - **<=500 ms** app-side overhead for input-to-preview routes, excluding
+     upstream AI/search inference (which remains bounded by the existing U5
+     timeouts: 15s text, 20s vision/voice, 6s OFF/Tavily, 8s Firecrawl).
+
+## Phase 5 tasks (planned 2026-12-22)
+
+- [ ] **P5-T1 Async store + Supabase PostgREST persistence adapter** (AC-2,
+  AC-4, AC-35, U1): convert `src/lib/store.ts` to an async store API and
+  update every server call site (`src/app/actions.ts`, `src/lib/auth.ts`,
+  `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/api/**/route.ts`)
+  to await it. Add a zero-dependency PostgREST backend selected only when
+  both `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are non-empty (native
+  `fetch` against `${SUPABASE_URL}/rest/v1/<table>` with `apikey` and
+  `Authorization: Bearer <service role key>` headers; no
+  `@supabase/supabase-js`), mapping every operation to the existing Phase
+  1–4 schema (`sessions`, `settings`, `entries`, `entry_groups`,
+  `target_snapshots`, `pantry_items`, `favorite_meals`, `weight_checkins`)
+  with the same shapes and semantics as the in-memory store (including
+  `createEntriesSubmission` group+entries cleanup on partial failure and
+  soft-delete/restore/upsert behavior). Keep the in-memory fallback when
+  the env vars are unset; inject `fetchImpl` for unit tests; non-2xx/network
+  errors surface clearly without leaking the service-role key or silently
+  losing state. No new SQL migrations are needed.
+- [ ] **P5-T2 Minimal online-only service worker and PWA hardening** (AC-1,
+  AC-4, U6): ship `public/sw.js` served at `/sw.js` with scope `/`
+  (install/activate `skipWaiting` + `clients.claim`, network pass-through
+  `fetch` handler, zero caching of API responses, user data, HTML, or
+  assets), returning a clean self-contained offline notice for navigation
+  requests when the network is unreachable. Register it from a small client
+  component mounted in `src/app/layout.tsx` without breaking dev or the
+  Playwright dev servers. Keep manifest `display: standalone`, `start_url`,
+  192/512 icons, theme/background colors; no offline-data claims.
+- [ ] **P5-T3 Security pass: route-family auth matrix, session drills, secrets audit** (AC-2, AC-3, AC-35): test every route family
+  unauthenticated with missing/bogus/expired/revoked cookies — `/` (redirect
+  to `/login`), `/login` (public), every Server Action in
+  `src/app/actions.ts` (rejected before any store access), API routes
+  `/api/ai/estimate`, `/api/ai/correct`, `/api/ai/photo`,
+  `/api/ai/transcribe`, `/api/barcode/lookup`, `/api/export` (401
+  `UNAUTHORIZED`), `/api/auth/login` and `/api/auth/logout`, and public
+  assets (`/manifest.webmanifest`, `/icon-192.png`, `/icon-512.png`,
+  `/sw.js`) — asserting no data/error leak in responses. Add session drills
+  for 180-day TTL, rolling renewal on use, expiry rejection, revocation on
+  logout and passcode change (all sessions), cookie flags (`HttpOnly`,
+  `Secure` in production, `SameSite=Lax`, `Path=/`,
+  `Max-Age=15552000`), hashed-only server storage, and expired-row cleanup.
+  Add a repeatable `npm run audit:secrets` covering tracked repo files,
+  `.env*` ignore rules, and `.next/static/` build output for the server-only
+  key names/values (`OPENCODE_GO_API_KEY`, `OPENROUTER_API_KEY`,
+  `TAVILY_API_KEY`, `FIRECRAWL_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+  `APP_PASSCODE_HASH`) and any `NEXT_PUBLIC_` secret exposure; ensure keys
+  and passcode hashes are never logged or sent to client props.
+- [ ] **P5-T4 Performance pass against approved Phase 5 thresholds** (AC-8,
+  AC-10, AC-22, U5): add an offline automated harness (`npm run test:perf`)
+  asserting the approved budgets on a production build with mocked
+  transports: repeat logging (Favorites/Pantry/Recent one-tap re-log, zero
+  AI) and manual entry local round-trips <=300 ms p95; client-side resize/
+  compression of 4 photos (<=1600px long edge, <=1 MB each, <=3.5 MB total)
+  <=1,500 ms total; input-to-preview routes' app-side overhead <=500 ms
+  excluding upstream AI/search inference (remain bounded by 15s text, 20s
+  vision/voice, 6s OFF/Tavily, 8s Firecrawl). Assert zero `/api/ai/*` and
+  `/api/barcode/*` requests during repeat logging and record measured
+  p50/p95 numbers in the validation log.
+- [ ] **P5-T5 Release runbook, rollback documentation, and AC-1..AC-35 evidence matrix** (AC-1, AC-3, AC-4, AC-35; supporting all ACs):
+  update `README.md` with Phase 5 status, PostgREST persistence env behavior,
+  online-only service-worker behavior, Vercel + Supabase deployment steps,
+  env-var names only (never values), passcode-hash reset procedure (Q-020:
+  set a new `APP_PASSCODE_HASH`, redeploy, clear `sessions` to revoke),
+  rollback steps (Vercel previous-deployment promotion and `0004`/`0003`/
+  `0002`/`0001` down migrations after export), daily-use failover to manual
+  entry when AI/search providers fail, and the full validation commands. Add
+  `RELEASE_CHECKLIST.md` mapping AC-1..AC-35 to automated evidence
+  (test/command) or a named deferred manual/live procedure, with exact
+  user-executed steps for U1 provisioning, live SQL migrations, live golden
+  sets, live route/latency checks, physical S26 Plus checks in Firefox
+  Android (primary), Chrome, and Brave, and the Vercel/Supabase rollback
+  rehearsal. Docs must match the implementation exactly; no evidence may be
+  claimed that is absent from the tree.
+- [ ] **P5-T6 Phase 5 validation and evidence reconciliation** (all
+  AC-1..AC-35): on the final tree run `npm run gate`, `npm run test:e2e`,
+  `npm run audit:secrets`, `npm run test:perf`, and a production-build
+  smoke; record results in `TASKS.md` with deferred live/device items
+  listed as deferred (never as passed) and confirm every AC-1..AC-35 row in
+  `RELEASE_CHECKLIST.md` has automated evidence or a named deferred
+  procedure.
+
+## Phase 5 validation commands
+
+```bash
+npm ci
+npm run gate              # lint + typecheck + unit/acceptance tests + production build (offline, zero live keys)
+npm run test:e2e          # Playwright e2e suite (Phases 1–5 mocked-provider suites)
+npm run audit:secrets     # repo + .next/static/ secrets audit (P5-T3)
+npm run test:perf         # Phase 5 performance pass against approved U5 thresholds (P5-T4)
+! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY|APP_PASSCODE_HASH" .next/static/
+```
+
+Deferred user-executed live/device commands (documented in
+`RELEASE_CHECKLIST.md`; not run in this phase):
+
+```bash
+npm run eval:golden                 # requires U1 keys in .env.local (MV-4)
+npm run eval:golden:phase3          # requires U1 keys + user photos (P3-MV-2)
+npx supabase db lint && npx supabase db reset   # requires provisioned Postgres/Supabase (U1)
+```
+
+## Phase 5 deferred manual/live validation (never recorded as passed in this run)
+
+- **U1 provisioning:** GitHub remote, Vercel Hobby project, Supabase
+  production + scratch projects, server-only env vars (including
+  `APP_PASSCODE_HASH`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`), and
+  free-tier dashboard verification (AC-4 completion).
+- **Live golden sets and routes:** `MV-4`, `MV-6`, `P3-MV-2` with live keys
+  in `.env.local`, plus S26 Plus live latency spot-checks.
+- **Live SQL:** `MV-5`, `P3-MV-3`, `P4-MV-3` (`supabase db lint`,
+  `db reset`, migration up/down execution).
+- **Physical device:** AC-1 full-screen PWA install/launch and clean
+  operation on Samsung Galaxy S26 Plus in Firefox Android (primary), Chrome,
+  and Brave (`U6`, `P3-MV-4`, `P4-MV-1`, `P4-MV-2`).
+- **Rollback rehearsal:** Vercel promotion of the previous deployment and
+  Supabase production/scratch migration rollback.
+
+## Phase 5 rollback
+
+- **Application:** promote the previous Vercel deployment or `git revert`
+  the Phase 5 commits. The service worker cannot cache user data or stale
+  assets; removing its registration and `public/sw.js` leaves no persistent
+  client state. Unsetting `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` returns
+  the app to the in-memory dev fallback; production rows remain intact in
+  Supabase because Phase 5 adds no schema migrations.
+- **Database:** Phase 5 adds no new migrations and relies on the existing
+  Phase 1–4 schema; rollback of earlier schema follows `0004` → `0003` →
+  `0002` → `0001` down scripts (export via `/api/export` before any
+  destructive rollback).
 
 ## Approved Phase 2 decisions (2026-12-15)
 

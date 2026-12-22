@@ -231,6 +231,20 @@ physical-device pass) remains tracked in `TASKS.md`.
 
 ## Phase 5: Release readiness
 
+**Scope approved 2026-12-22 (Option (a) offline/code-ready):** this automated
+run ships and verifies everything that can be built and proven
+offline/locally — the async store with a zero-dependency Supabase PostgREST
+persistence adapter (in-memory fallback when `SUPABASE_URL` /
+`SUPABASE_SERVICE_ROLE_KEY` are unset), a minimal online-only service worker
+with a clean offline notice (zero offline data caching), the full security/
+revocation and secrets-audit suite, the performance pass against the
+approved Phase 5 thresholds, the AC-1..AC-35 evidence matrix, and the
+deployment/rollback/passcode-reset runbook. Live cloud deployment, live SQL
+migrations, live golden sets, the rollback rehearsal, and physical S26 Plus
+device checks are explicitly deferred to the user-executed
+`RELEASE_CHECKLIST.md` and are never recorded as passed here. Detailed
+tasks: `TASKS.md` (`P5-T1`–`P5-T6`, awaiting Board plan approval).
+
 ### Outcome
 
 The app is the user's daily driver: production deployment on free tiers,
@@ -286,7 +300,12 @@ Recorded rather than guessed; each blocks only its named phase task(s).
   project, and supply server-only env vars (including generating the initial
   passcode hash). Names only are planned (`.env.example`); no secret values
   are invented or committed. Local development can proceed with a locally
-  generated passcode hash before cloud provisioning exists.
+  generated passcode hash before cloud provisioning exists. **Phase 5 scope
+  approved 2026-12-22 (Option (a) offline/code-ready):** Phase 5 ships the
+  PostgREST adapter, security/secrets/perf suites, PWA service worker,
+  evidence matrix, and runbook offline; live provisioning, deployment,
+  SQL runs, golden sets, rollback rehearsal, and device checks move to the
+  user-executed `RELEASE_CHECKLIST.md`.
 - **U2 Streak and target-hit definitions (Phase 4, AC-32) — approved with
   this plan on 2026-12-15:** a day counts toward the logging streak if it
   has at least one confirmed entry after all edits/deletions, evaluated on
@@ -342,8 +361,19 @@ Recorded rather than guessed; each blocks only its named phase task(s).
   `maxDuration = 60`), then surface Retry while keeping the in-memory
   recording (and manual typing available); all Phase 3 AI/vision,
   transcription, and Tavily-backed barcode routes share the existing 20
-  req/min/session soft rate limit.
+  req/min/session soft rate limit. **Phase 5 thresholds approved
+  2026-12-22:** <=300 ms p95 local round-trip for repeat logging
+  (Favorites/Pantry/Recent, zero AI) and manual entry; <=1,500 ms total
+  client-side resize/compression for up to 4 photos (<=1600px long edge,
+  <=1 MB each, <=3.5 MB total); <=500 ms app-side overhead for
+  input-to-preview routes excluding upstream AI/search inference (bounded
+  by 15s text, 20s vision/voice, 6s OFF/Tavily, 8s Firecrawl).
 - **U6 PWA installability specifics (Phases 1 and 5):** manifest/display
   behaviour differences across Firefox Android, Chrome, and Brave are
   verified on device; Phase 1 ships the standard manifest and Phase 5
-  records any required adjustments.
+  records any required adjustments. **Phase 5 approach approved
+  2026-12-22 (Option (a)):** add a minimal online-only service worker
+  (`/sw.js`, network pass-through fetch handler, clean offline notice, zero
+  offline data caching) and register it from the app to maximize
+  installability across the three browsers while AC-4 remains strictly
+  online-only; physical S26 Plus checks remain deferred.
