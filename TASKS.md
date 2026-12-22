@@ -2,8 +2,9 @@
 
 ## Current phase
 
-**Phase 5 — Release readiness** (planned 2026-12-22, awaiting Board plan
-approval; branch `factory/phase-5` from `ddeeb29`)
+**Phase 5 — Release readiness** (acceptance tests encoded 2026-12-22 on
+branch `factory/phase-5-release-readiness` from approved plan commit `cb7a4e3`
+on main `894e91d`; awaiting `/implement`)
 
 Phase 5 executes the Board-approved **offline/code-ready** scope (2026-12-22):
 everything that can be built and proven locally/offline is in scope below,
@@ -178,6 +179,238 @@ npx supabase db lint && npx supabase db reset   # requires provisioned Postgres/
   Phase 1–4 schema; rollback of earlier schema follows `0004` → `0003` →
   `0002` → `0001` down scripts (export via `/api/export` before any
   destructive rollback).
+
+## Phase 5 acceptance tests (encoded at `/acceptance`, 2026-12-22)
+
+Red-by-design tests: `npm test` for `tests/phase5-*.test.mjs`, and
+`npx playwright test e2e/phase5.spec.ts` / `npm run test:e2e` for
+`e2e/phase5.spec.ts` (Playwright project `phase5`, dev server port `3105`).
+Initial acceptance run at `cb7a4e3`: `npm test` 125 tests — 109 Phase 1–4
+pass, 16 Phase 5 fail, every Phase 5 failure an assertion naming the unmet
+criterion (`loadModule` in `tests/helpers.mjs` turns a missing module/export
+into an assertion, not a load/compile error). `npx playwright test
+e2e/phase5.spec.ts`: 2/2 failed on expected assertions (`/sw.js` redirects to
+`/login` instead of 200 public JS); the existing Phase 1–4 Playwright projects
+stay 37/37 green with the new `phase5` project/port 3105 added. `npm run lint`
+and `npm run typecheck` stay clean. `SPEC.md` gained the matching "Phase 5 acceptance criteria
+(refined 2026-12-22)" subsection (`P5-AC-1` to `P5-AC-10`); global `AC-1` to
+`AC-35` and Phase 2–4 subsections remain unchanged.
+
+### Criterion-to-test mapping (Phase 5)
+
+| Criterion | Global AC / budget | P5 task(s) | Automated test(s) | Manual |
+|---|---|---|---|---|
+| P5-AC-1 (async store API + call sites) | AC-2, AC-4, AC-35; U1 | P5-T1 | `tests/phase5-store-postgrest.test.mjs` async-export/source + memory-fallback test and call-site `await` scan | — |
+| P5-AC-2 (PostgREST adapter, syntax mapping, cleanup, errors) | AC-2, AC-4, AC-35; U1 | P5-T1 | `tests/phase5-store-postgrest.test.mjs` `resolvePersistenceConfig`, fake-PostgREST CRUD/header/mapping, snapshot freeze/backfill, partial-failure cleanup, no-dep/no-new-migration checks | Live U1 DB execution (`MV-5`, `P3-MV-3`, `P4-MV-3`) |
+| P5-AC-3 (online-only service worker + registration + manifest) | AC-1, AC-4; U6 | P5-T2 | `tests/phase5-pwa.test.mjs` static `/sw.js` constraints, `node:vm` install/activate/network pass-through/offline-navigation notice, registration component wired in layout, manifest invariants, `/sw.js` public in proxy; `e2e/phase5.spec.ts` `/sw.js` 200 + manifest/icons assets | Physical S26 Plus install/launch (`AC-1` completion) |
+| P5-AC-4 (route-family unauthenticated matrix) | AC-2 | P5-T3 | `tests/phase5-security.test.mjs` action `requireSession()` pre-store guard scan, route `await validateSession`, proxy public asset check; `e2e/phase5.spec.ts` unauthenticated/bogus/revoked matrix for pages, APIs, auth routes, public assets with no leaks | — |
+| P5-AC-5 (session drills: TTL, rolling renewal, expiry/cleanup, revocation, cookie flags, hashing) | AC-2; Q-020 | P5-T3 | `tests/phase5-security.test.mjs` direct `auth.ts` + `store.ts` session helpers with fake clock (TTL, hashed-only storage, rolling renewal, expiry rejection/deletion, cleanup count, `revokeSession`/`revokeAllSessions`, cookie flags incl. production `Secure`, scrypt hash); `e2e/phase5.spec.ts` login cookie flags, logout revocation, passcode-change revocation | — |
+| P5-AC-6 (secrets audit + no next_public/logging leaks) | AC-3, AC-35 | P5-T3 | `tests/phase5-security.test.mjs` `npm run audit:secrets` wiring, `--root` fixture clean/leak detection (`.next/static`, `NEXT_PUBLIC_`, secret value, committed env), `.gitignore` checks, no `NEXT_PUBLIC_` in `src/`, no secret logging/client props, real-tree audit exit 0 | Live deployment env check in `RELEASE_CHECKLIST.md` |
+| P5-AC-7 (perf harness + approved U5 thresholds) | AC-8, AC-10, AC-22; U5 | P5-T4 | `tests/phase5-release.test.mjs` `npm run test:perf` wiring, `scripts/perf-phase5.mjs` existence/syntax/threshold/zero-AI-barcode/mocked-prod contract | Run `npm run test:perf` at P5-T6; physical latency spot-check |
+| P5-AC-8 (README Phase 5 runbook) | AC-1, AC-3, AC-4, AC-35 | P5-T5 | `tests/phase5-release.test.mjs` README content checks (PostgREST env behavior, `/sw.js`, deploy, passcode reset, rollback, failover, validation commands, no secret values) | — |
+| P5-AC-9 (`RELEASE_CHECKLIST.md` AC-1..AC-35 matrix + deferred steps) | AC-1–AC-35 | P5-T5/T6 | `tests/phase5-release.test.mjs` all 35 AC rows mapped to in-tree evidence or deferred procedure, exact deferred tokens unchecked/not passed, required live/device/rollback procedures, referenced backticked paths exist | User executes deferred checklist |
+| P5-AC-10 (TASKS P5-T6 validation record + deferred manual validation) | AC-1–AC-35 | P5-T6 | `tests/phase5-release.test.mjs` Phase 5 manual-validation section present with deferred items unchecked + `Phase 5 validation results (P5-T6)` block with all five commands, perf p50/p95, deferred list, no passed claims for deferred items | User executes deferred checklist |
+
+### Contracts and assumptions adopted at `/acceptance` (Phase 5)
+
+Where P5-T1 to P5-T6 left signatures/shapes unnamed, the tests nominate the
+following; `/implement` builds to them (amend `SPEC.md` + this section together
+if a different shape is chosen):
+
+1. **Async store & session helpers (`P5-T1`, `src/lib/store.ts`):**
+   - These exported operations are `export async function` and return
+     Promises: `listEntries`, `createEntry`, `createEntriesSubmission`,
+     `currentTarget`, `materialiseSnapshot`, `resolveStoredTarget`,
+     `getEntryById`, `updateEntry`, `softDeleteEntry`, `restoreEntry`,
+     `getSettings`, `updateSettings`, `setGoalForDate`, `applyManualOverride`,
+     `listSnapshots`, `savePantryItem`, `listPantryItems`,
+     `findPantryItemByBarcode`, `saveFavoriteMeal`, `listFavoriteMeals`,
+     `deleteFavoriteMeal`, `deletePantryItem`, `saveWeightCheckIn`,
+     `listWeightCheckIns`, `deleteWeightCheckIn`, `listAllEntries`, plus:
+     `saveSessionRecord(record)`, `getSessionRecord(tokenHash)`,
+     `updateSessionRecord(tokenHash, patch)`,
+     `deleteSessionRecord(tokenHash)`, `deleteAllSessionRecords()`,
+     `cleanupExpiredSessionRecords(nowMs)`.
+   - `newId()` and pure helpers stay synchronous. `getStore()` may remain an
+     internal/synchronous memory shape accessor.
+   - Every call site in `src/app/actions.ts`, `src/lib/auth.ts`,
+     `src/app/page.tsx`, `src/app/login/page.tsx`, and
+     `src/app/api/**/route.ts` awaits these operations (including
+     `validateSession`/`checkPasscode` once auth is async).
+2. **Persistence module (`P5-T1`, `src/lib/persistence.ts`):**
+   - Relative `.ts` imports only (`./dates.ts`, etc.) so `node --test` loads it.
+   - `resolvePersistenceConfig(env = process.env)` returns
+     `{ backend: "postgrest" | "memory", supabaseUrl: string | null }`;
+     `"postgrest"` only when both `SUPABASE_URL` and
+     `SUPABASE_SERVICE_ROLE_KEY` are non-empty after `.trim()`; result never
+     contains the key value.
+   - `createPersistenceBackend({ env = process.env, fetchImpl = fetch } = {})`
+     returns async methods mirroring the store operation names above plus
+     session helpers `saveSessionRecord`, `getSessionRecord`,
+     `updateSessionRecord`, `deleteSessionRecord`,
+     `deleteAllSessionRecords`, `cleanupExpiredSessionRecords(nowMs)`. Memory
+     mode performs zero `fetchImpl` calls.
+   - PostgREST mode: base `${supabaseUrl.replace(/\/+$/, "")}/rest/v1/<table>`;
+     headers `apikey: <serviceRoleKey>`, `Authorization: Bearer
+     <serviceRoleKey>`, `Content-Type: application/json` on writes; writes send
+     `Prefer: return=representation` and accept/return JSON row arrays;
+     filters use simple PostgREST query params (`col=eq.value`,
+     `col=is.null`, `col=not.is.null`, `order=col.asc|desc`, `expires_at=lte.`);
+     settings PATCH targets `settings?id=eq.true`; settings snake_case columns
+     `food_defaults`, `ai_settings`, `theme`, `goal_kcal`, `goal_protein_g`,
+     `goal_carbs_g`, `goal_fat_g`, `goal_kind`, `manual_goal`, `passcode_hash`,
+     `tdee_profile`, `tdee_goal_selection`, `auto_recalc_tdee`, `updated_at`;
+     `sessions` maps ms epoch `SessionRecord` fields ↔ ISO `created_at`,
+     `last_used_at`, `expires_at` with `token_hash`; entries/groups/
+     snapshots/pantry/favorites/weights map snake_case ↔ camelCase per Phase
+     1–4 migrations. Adapter uses plain CRUD (no RPC, no new columns/migrations).
+   - `createEntriesSubmission` multi-item inserts one `entry_groups` row then
+     entries sharing `group_id`; if an entry insert fails it deletes inserted
+     entries and the group before rethrowing an error that omits the
+     service-role key. Single item skips `entry_groups`. Non-2xx/network
+     failures reject clearly without the key value.
+   - No `@supabase/supabase-js` in `package.json`; `supabase/migrations/`
+     remains the eight `0001`–`0004` up/down files.
+3. **Service worker & PWA (`P5-T2`, `public/sw.js`, registration, proxy):**
+   - `public/sw.js` classic SW script: `install` → `self.skipWaiting()`,
+     `activate` → `self.clients.claim()`, `fetch` → `event.respondWith(...)`;
+     network pass-through returns `fetch(event.request)` unchanged; on fetch
+     rejection for navigation requests (`event.request.mode === "navigate"` or
+     destination `document`) returns a self-contained HTML `Response` with
+     status `503` mentioning offline/connection and containing no external
+     `<link>`/`<script src>`/asset URLs; zero use of `caches`/CacheStorage or
+     any caching API/precache list.
+   - Client registration: a `src/**/*.tsx` component with `"use client"` that
+     checks `"serviceWorker" in navigator` and calls
+     `navigator.serviceWorker.register("/sw.js", { scope: "/" })`; intentionally
+     production-only (or otherwise verified not to interfere with dev/Playwright
+     dev servers); imported/rendered from `src/app/layout.tsx`.
+   - `src/proxy.ts` adds `/sw.js` to its public paths so unauthenticated
+     `GET /sw.js` is `200` (`text/javascript`), not a `/login` redirect.
+   - `src/app/manifest.ts` keeps `display: "standalone"`, `start_url: "/"`,
+     192/512 icons, `theme_color`/`background_color`; no offline-data claims.
+4. **Security & sessions (`P5-T3`):**
+   - `src/lib/auth.ts` uses explicit `./store.ts` and `./session.ts` relative
+     imports and is directly importable by `node --test`; exports async
+     `createSession`, `validateSession`, `revokeSession`, `revokeAllSessions`,
+     `checkPasscode`, `cleanupExpiredSessions(nowMs = Date.now())` (delegates
+     to `cleanupExpiredSessionRecords` and returns deleted count), plus sync
+     `sessionCookieOptions`, `hashPasscode`, `verifyPasscode`. All functions
+     read/write sessions through the async store helpers listed above.
+   - `createSession` stores `{ tokenHash: hashToken(token), createdAt,
+     lastUsedAt, expiresAt }` with `expiresAt = now + SESSION_TTL_MS`;
+     `validateSession` returns false for falsy/unknown/expired tokens (deleting
+     expired rows), else updates `lastUsedAt`/`expiresAt` rolling by TTL and
+     returns true.
+   - `src/app/actions.ts` every exported action except `logout` invokes
+     `await requireSession()` before any store call; `changePasscode` awaits
+     `revokeAllSessions()` after updating `passcodeHash` and before clearing the
+     cookie; `logout`/`/api/auth/logout` revoke the session token.
+   - `/api/*` routes call `await validateSession` before provider/store work and
+     return `401 { code: "UNAUTHORIZED" }` with no secret names, stack, or data.
+5. **Secrets audit (`P5-T3`, `scripts/audit-secrets.mjs`):**
+   - `package.json` `"audit:secrets": "node scripts/audit-secrets.mjs"`.
+   - CLI supports `--root <dir>` (default repo root). Scans tracked files (via
+     `git ls-files` when available, else recursive excluding `.git`,
+     `node_modules`, `.next`), plus `.next/static/` when present. Fails non-zero
+     with offending path/key category on: server-only env key names in
+     `.next/static/` output or public client files; `NEXT_PUBLIC_` prefixed
+     secret names; secret-shaped values (`sk-…`, JWT `eyJ…`, `scrypt:salt:hash`)
+     in tracked files or non-example env files; committed `.env`/`.env.*` files
+     other than `.env.example`; secret env values assigned non-empty in
+     `.env.example`. Clean fixture/root exits `0` with no false positive on the
+     example file's blank names/comments.
+   - Static client check: no `NEXT_PUBLIC_` identifiers in `src/`; no
+     `console.*` logging of secret env names/`passcodeHash`; client component
+     `Dashboard.tsx`/`LoginForm.tsx` never receive `passcodeHash` or secret env
+     names.
+6. **Performance harness (`P5-T4`, `scripts/perf-phase5.mjs`):**
+   - `package.json` `"test:perf": "node scripts/perf-phase5.mjs"`; script is
+     syntax-valid ESM (`node --check`), contains no live secrets, runs offline
+     against a production build (`next build` + `next start` or equivalent
+     `NODE_ENV=production` server) using Playwright/headless Chromium with
+     mocked AI/search transports (`page.route`/`route.fulfill` or injected
+     `fetchImpl`), and exits non-zero if any budget is exceeded.
+   - Budgets encoded: repeat logging (Favorites/Pantry/Recent re-log, zero AI)
+     and manual entry local round-trip p95 `<= 300` ms; 4-photo client
+     resize/compression total `<= 1500` ms while asserting `<= 1600` px long
+     edge, `<= 1 MB` each, `<= 3.5 MB` total; input-to-preview app-side overhead
+     p95 `<= 500` ms excluding mocked upstream AI/search delay (still
+     respecting 15s/20s/6s/8s caps).
+   - Records/prints measured `p50` and `p95` values and asserts zero
+     `/api/ai/*` and `/api/barcode/*` requests during repeat logging. P5-T6
+     copies measured numbers into TASKS.md.
+7. **Docs & checklist (`P5-T5/T6`):**
+   - `README.md` gains Phase 5 release-readiness documentation covering every
+     item in P5-AC-8 (env names only, no secret values, no `scrypt:` hashes).
+   - `RELEASE_CHECKLIST.md` contains a table mapping each `AC-1`..`AC-35`
+     (`| AC-n | ... |` rows) to either in-tree automated evidence
+     (`tests/...`, `e2e/...`, `scripts/...`, `npm run ...`, `supabase/migrations/...`
+     backticked exact paths, which must exist) or a named deferred procedure;
+     plus an explicit deferred/unchecked section (`- [ ]` or `DEFERRED`) for
+     U1 provisioning (GitHub remote, Vercel Hobby, Supabase production+scratch,
+     env vars, free-tier verification), live SQL (`MV-5`, `P3-MV-3`,
+     `P4-MV-3`; `supabase db lint`, `supabase db reset`, `0004`→`0001` down
+     scripts), live golden sets (`MV-4`, `MV-6`, `P3-MV-2`;
+     `npm run eval:golden`, `npm run eval:golden:phase3`), live route/latency
+     checks, physical S26 Plus Firefox Android (primary)/Chrome/Brave checks
+     (`AC-1` completion, `P3-MV-4`, `P4-MV-1`, `P4-MV-2`), and Vercel previous
+     deployment promotion + Supabase rollback rehearsal. Deferred lines are
+     unchecked/unmarked and never say passed/PASS/`[x]`/`✅`.
+   - `TASKS.md` under P5-T6 must add a
+     `#### Phase 5 validation results (P5-T6)` subsection containing the five
+     commands (`npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
+     `npm run test:perf`, production-build smoke), recorded p50/p95 perf
+     numbers, and the deferred item list (`MV-4`, `MV-6`, `P3-MV-2`, `MV-5`,
+     `P3-MV-3`, `P4-MV-3`, `P3-MV-4`, `P4-MV-1`, `P4-MV-2`) marked deferred
+     (never passed).
+
+#### Phase 5 manual validation (deferred user-executed; never recorded as passed in this run)
+
+These procedures are also reproduced step-by-step in `RELEASE_CHECKLIST.md`;
+they require live cloud accounts, keys, SQL, or a physical S26 Plus and are
+never claimed as passed by automated runs:
+
+- **P5-MV-1 (U1 provisioning, AC-4/AC-35, P5-T1/T5):** Create/push the GitHub
+  remote, import the repo into a Vercel Hobby project, create Supabase
+  production + scratch projects, apply `0001`→`0004` up migrations, set
+  server-only env vars (`OPENCODE_GO_API_KEY`/`OPENROUTER_API_KEY` primary +
+  fallback, `TAVILY_API_KEY`, `FIRECRAWL_API_KEY`, `SUPABASE_URL`,
+  `SUPABASE_SERVICE_ROLE_KEY`, `APP_PASSCODE_HASH` generated with
+  `node scripts/hash-passcode.mjs`), deploy, sign in, log an entry, reload on a
+  second device/incognito session, and verify Supabase rows persisted and
+  free-tier usage in both dashboards. Never commit env values.
+- **P5-MV-2 (live SQL, MV-5/P3-MV-3/P4-MV-3, AC-2/AC-11/AC-22/AC-26/AC-30):**
+  Against the provisioned scratch Supabase project run `npx supabase db lint`,
+  `npx supabase db reset` (applies `0001`→`0004` up), verify tables/columns
+  (`sessions`, `settings`, `entries`, `entry_groups`, `target_snapshots`,
+  `pantry_items`, `favorite_meals`, `weight_checkins`), then export via
+  `/api/export` and apply `0004_phase4_down.sql` → `0003_phase3_down.sql` →
+  `0002_phase2_down.sql` → `0001_phase1_down.sql` in order, checking clean
+  drops; re-apply up migrations for production readiness.
+- **P5-MV-3 (live golden sets, MV-4/MV-6/P3-MV-2, AC-3/AC-5/AC-9/AC-11/AC-23):**
+  With live keys only in local `.env.local` (never committed) run `npm run
+  eval:golden` (Phase 2 text cases vs U3 tolerances, recording deltas and
+  p50/p95) and with user-supplied label/meal photos at the manifest paths run
+  `npm run eval:golden:phase3`; inspect any failing cases and record deltas.
+- **P5-MV-4 (live routes/latency, AC-2/AC-8/AC-10/AC-22/AC-33/AC-34/AC-35):**
+  Against the deployed Vercel URL verify `/login` redirect/auth on `/`, API
+  401s without cookie, live text/photo/barcode/voice routes with real keys,
+  daily-use failover to manual entry when AI/search providers are disabled,
+  `/api/export` CSV/JSON download, and S26 Plus spot-check latencies against the
+  U5 budgets (AI text/vision/voice/offline search/search).
+- **P5-MV-5 (physical S26 Plus, AC-1, P3-MV-4, P4-MV-1, P4-MV-2, U6):** On a
+  Samsung Galaxy S26 Plus install the deployed PWA from Firefox Android
+  (primary), then Chrome and Brave: confirm home-screen install, standalone
+  full-screen launch without browser chrome, clean operation of camera barcode
+  scanning/live camera in Firefox Android, voice recording, mobile 412×915
+  light/AMOLED dark visual check with no horizontal scrolling, CSV/JSON export
+  inspected in a spreadsheet/JSON parser, and `/sw.js` registration with clean
+  offline notice and zero cached user data.
+- **P5-MV-6 (rollback rehearsal, AC-4/AC-35, P5-T5):** On Vercel promote the
+  previous deployment and confirm the app still serves; on the Supabase scratch
+  project apply the down migrations after `/api/export` and confirm the schema
+  drops cleanly, then restore the up migrations.
 
 ## Approved Phase 2 decisions (2026-12-15)
 

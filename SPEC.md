@@ -453,6 +453,144 @@ isolation); and exact accessible labels/headings for the gamification strip,
 Favorites & Recent panel, History & Trends charts, weight log, and export
 controls.
 
+### Phase 5 acceptance criteria (refined 2026-12-22 at `/acceptance`)
+
+Global AC-1 to AC-35 above are unchanged. For Phase 5 (`P5-T1` to `P5-T6` in
+`TASKS.md`; Board-approved decisions of 2026-12-22: offline/code-ready scope,
+zero-dependency PostgREST `fetch` persistence adapter, minimal online-only
+service worker, and approved U5 performance thresholds), the release-readiness
+work is refined to the following checkable criteria, encoded as red-by-design
+tests in `tests/phase5-*.test.mjs` and `e2e/phase5.spec.ts` (criterion-to-test
+mapping, contracts, and deferred manual validation in `TASKS.md`, "Phase 5
+acceptance tests"):
+
+1. **P5-AC-1 (AC-2, AC-4, AC-35; P5-T1, U1):** `src/lib/store.ts` exposes an
+   async store API: every store CRUD/settings/snapshot/session operation
+   returns a Promise and preserves the Phase 1–4 in-memory fallback semantics
+   when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are unset or blank.
+   Every server call site (`src/app/actions.ts`, `src/lib/auth.ts`,
+   `src/app/page.tsx`, `src/app/login/page.tsx`, and `src/app/api/**/route.ts`)
+   awaits the async store/auth operations. `src/lib/auth.ts` and new library
+   modules use explicit `.ts` relative imports so `node --test` loads them
+   directly.
+2. **P5-AC-2 (AC-2, AC-4, AC-35; P5-T1, U1):** `src/lib/persistence.ts` exports
+   `resolvePersistenceConfig(env)` (selects `"postgrest"` only when both
+   `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are non-empty after trimming,
+   otherwise `"memory"`, and never includes key values) and
+   `createPersistenceBackend({ env, fetchImpl })` returning async backend
+   operations for `sessions`, `settings`, `entries`, `entry_groups`,
+   `target_snapshots`, `pantry_items`, `favorite_meals`, and `weight_checkins`.
+   PostgREST requests target `${SUPABASE_URL}/rest/v1/<table>` with `apikey`
+   and `Authorization: Bearer <service-role key>` headers, map snake_case rows
+   ↔ camelCase app shapes for every table (including ISO ↔ ms session times),
+   preserve pantry-barcode/weight-date upsert, soft-delete/restore, goal
+   snapshot freezing/backfill, and manual-override semantics, and surface
+   non-2xx/network errors clearly without leaking the service-role key.
+   `createEntriesSubmission` creates one `entry_groups` row for multi-item
+   submissions and deletes the group plus already-inserted entries if a later
+   insert fails. No `@supabase/supabase-js` dependency is added and Phase 5
+   adds no new SQL migrations.
+3. **P5-AC-3 (AC-1, AC-4; P5-T2, U6):** `public/sw.js` exists and is publicly
+   served at `/sw.js` (scope `/`) with a minimal online-only service worker:
+   install calls `skipWaiting()`, activate calls `clients.claim()`, the `fetch`
+   handler passes network requests straight through with zero caching (`caches`
+   / CacheStorage / cache.put/add/match never used; no precache list), and
+   failed navigation requests receive a self-contained HTML offline notice
+   (status 503, no external assets). A `"use client"` component registers
+   `/sw.js` with scope `/` behind a `"serviceWorker" in navigator` guard and is
+   mounted in `src/app/layout.tsx` without breaking dev/e2e. The manifest keeps
+   `display: "standalone"`, `start_url: "/"`, 192/512 icons, and theme/background
+   colors, with no offline-data claims.
+4. **P5-AC-4 (AC-2; P5-T3):** Route-family unauthenticated matrix: `/` redirects
+   to `/login` for missing/bogus/revoked cookies; `/login` is public; every
+   exported Server Action in `src/app/actions.ts` except `logout` calls
+   `await requireSession()` before any store access, and `logout` revokes the
+   session; each of `POST /api/ai/estimate`, `/api/ai/correct`, `/api/ai/photo`,
+   `/api/ai/transcribe`, `/api/barcode/lookup`, and
+   `GET /api/export?format=json` returns `401` with `code: "UNAUTHORIZED"` for
+   missing, bogus, or revoked cookies and no data/secret/stack leak;
+   `/api/auth/login` rejects missing/wrong passcode with `401` and
+   `/api/auth/logout` revokes; `/manifest.webmanifest`, `/icon-192.png`,
+   `/icon-512.png`, and `/sw.js` are publicly accessible (also through
+   `src/proxy.ts`).
+5. **P5-AC-5 (AC-2; P5-T3):** Session drills against `src/lib/auth.ts` and
+   `src/lib/store.ts`: `SESSION_TTL_MS` is exactly 180 days
+   (`15,552,000,000` ms); `createSession` stores only the SHA-256 `tokenHash`
+   (never the raw token) with `createdAt`/`lastUsedAt`/`expiresAt`;
+   `validateSession` rejects missing/bogus tokens, rolls `lastUsedAt`/`expiresAt`
+   forward by the full TTL on each valid use, rejects expired tokens and
+   deletes their rows; `cleanupExpiredSessions(nowMs)` removes expired rows and
+   returns the count; `revokeSession` invalidates one session;
+   `revokeAllSessions` and `changePasscode` invalidate all sessions (logout
+   route and action revoke the current session); cookie options are
+   `HttpOnly`, `Secure` only when `NODE_ENV === "production"`, `SameSite=Lax`,
+   `Path=/`, and `Max-Age=15552000`; passcode hashes are salted scrypt and
+   never contain the plaintext.
+6. **P5-AC-6 (AC-3, AC-35; P5-T3):** `npm run audit:secrets` is wired to
+   `scripts/audit-secrets.mjs`; it scans tracked repo files, `.env*` ignore
+   rules, and `.next/static/` build output for server-only key names/values
+   (`OPENCODE_GO_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY`,
+   `FIRECRAWL_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `APP_PASSCODE_HASH`) and
+   any `NEXT_PUBLIC_` secret exposure, exits `0` on a clean tree, and exits
+   non-zero naming the offending file when a key name/value, committed env
+   file, `NEXT_PUBLIC_` secret, or `.next/static` leak is planted (supports
+   `--root <dir>` for fixture tests). `.env.local`/`.env.*` stay ignored while
+   `.env.example` remains tracked; no `NEXT_PUBLIC_` secret usage exists in
+   `src/`; secret key names/values and `passcodeHash` are never logged or sent
+   in client props/API responses.
+7. **P5-AC-7 (AC-8, AC-10, AC-22; P5-T4, U5):** `npm run test:perf` is wired to
+   an offline harness (`scripts/perf-phase5.mjs`) that runs against a
+   production build with mocked AI/search transports and asserts the approved
+   thresholds: repeat logging (Favorites/Pantry/Recent one-tap re-log, zero AI)
+   and manual entry local round-trip p95 **<= 300 ms**; client-side
+   resize/compression of 4 photos (<=1600px long edge, <=1 MB each, <=3.5 MB
+   total) **<= 1,500 ms** total; input-to-preview app-side overhead p95
+   **<= 500 ms** excluding upstream AI/search inference. It asserts zero
+   `/api/ai/*` or `/api/barcode/*` requests during repeat logging, records
+   measured p50/p95 numbers, exits non-zero on any budget breach, and contains
+   no live secrets.
+8. **P5-AC-8 (AC-1, AC-3, AC-4, AC-35; P5-T5):** `README.md` documents Phase 5
+   release readiness: PostgREST persistence env behavior (both Supabase env
+   vars non-empty selects PostgREST else in-memory fallback; no new
+   migrations), online-only `/sw.js` service-worker behavior (network
+   pass-through, zero caching, offline notice), Vercel + Supabase deployment
+   steps, env-var names only (never values), passcode-hash reset procedure
+   (new `APP_PASSCODE_HASH`, redeploy, clear `sessions`), rollback steps
+   (previous Vercel deployment promotion and `0004` → `0003` → `0002` → `0001`
+   down migrations after `/api/export`), daily-use failover to manual entry
+   when AI/search providers fail, and full validation commands (`gate`,
+   `test:e2e`, `audit:secrets`, `test:perf`, `.next/static/` grep).
+9. **P5-AC-9 (AC-1–AC-35; P5-T5/T6):** `RELEASE_CHECKLIST.md` maps every
+   `AC-1`..`AC-35` row to automated evidence (test/command present in the
+   tree) or a named deferred manual/live procedure, with exact user-executed
+   steps for U1 provisioning (GitHub remote, Vercel Hobby, Supabase
+   production+scratch, env vars, free-tier verification), live SQL migrations
+   (`MV-5`, `P3-MV-3`, `P4-MV-3`; lint/reset/down scripts), live golden sets
+   (`MV-4`, `MV-6`, `P3-MV-2`; `eval:golden*`), live route/latency checks, and
+   physical S26 Plus checks in Firefox Android (primary), Chrome, and Brave
+   (`AC-1` completion, `P3-MV-4`, `P4-MV-1`, `P4-MV-2`), plus the
+   Vercel/Supabase rollback rehearsal. Deferred items are explicitly marked
+   deferred/unchecked and are never recorded as passed.
+10. **P5-AC-10 (all AC-1–AC-35; P5-T6):** `TASKS.md` records the Phase 5
+    deferred manual validation procedures and, at P5-T6, a Phase 5 validation
+    results section with `npm run gate`, `npm run test:e2e`,
+    `npm run audit:secrets`, `npm run test:perf`, and production-build smoke
+    results plus recorded perf p50/p95 numbers; deferred live/device items are
+    listed as deferred, never as passed.
+
+Ambiguities in `TASKS.md` P5-T1 to P5-T6 resolved by stated assumption for
+`/acceptance` (detail in `TASKS.md`, "Contracts and assumptions adopted at
+`/acceptance` (Phase 5)"; amend both files together if `/implement` or
+`/verify` disagrees): `src/lib/persistence.ts` export names and backend method
+set; `src/lib/auth.ts` direct Node-loadable `.ts` imports plus
+`cleanupExpiredSessions`; store session helper names; `/sw.js` offline status
+`503` and production-only registration seam; `src/proxy.ts` public `/sw.js`;
+`scripts/audit-secrets.mjs --root <dir>` CLI; `scripts/perf-phase5.mjs`
+location and Playwright/mocked-transport production-build approach;
+`e2e/phase5.spec.ts` dedicated port `3105` project; `RELEASE_CHECKLIST.md`
+AC-row/checkbox format and exact backticked evidence paths; and the TASKS.md
+"Phase 5 validation results (P5-T6)" section format.
+
 ## In scope
 
 - Installable mobile-first PWA on the S26 Plus home screen; Firefox Android
