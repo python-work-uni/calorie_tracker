@@ -1,18 +1,65 @@
 import { defineConfig } from "@playwright/test";
 
 // E2E against the dev server. No APP_PASSCODE_HASH is set, so the
-// documented development fallback passcode ("changeme", see README)
-// is used. Never point this config at production.
+// documented development fallback passcode ("changeme", see README) is
+// used. Never point this config at production.
+//
+// Each phase spec file gets its own dev server port so the phase suites are
+// isolated from each other's process-local in-memory stores, while tests
+// within a phase still share their phase's store (serialized workers).
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
+  workers: 1,
   use: {
     baseURL: "http://localhost:3100",
   },
-  webServer: {
-    command: "npm run dev -- -p 3100",
-    url: "http://localhost:3100/login",
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase1 npm run dev -- -p 3101",
+      url: "http://localhost:3101/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase2 npm run dev -- -p 3102",
+      url: "http://localhost:3102/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase3 npm run dev -- -p 3103",
+      url: "http://localhost:3103/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase4 npm run dev -- -p 3104",
+      url: "http://localhost:3104/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
+  projects: [
+    {
+      name: "phase1",
+      testMatch: /phase1\.spec\.ts/,
+      use: { baseURL: "http://localhost:3101" },
+    },
+    {
+      name: "phase2",
+      testMatch: /phase2\.spec\.ts/,
+      use: { baseURL: "http://localhost:3102" },
+    },
+    {
+      name: "phase3",
+      testMatch: /phase3\.spec\.ts/,
+      use: { baseURL: "http://localhost:3103" },
+    },
+    {
+      name: "phase4",
+      testMatch: /phase4\.spec\.ts/,
+      use: { baseURL: "http://localhost:3104" },
+    },
+  ],
 });

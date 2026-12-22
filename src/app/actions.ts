@@ -15,12 +15,24 @@ import {
   applyManualOverride,
   createEntriesSubmission,
   createEntry,
+  currentTarget,
+  deleteFavoriteMeal,
+  deletePantryItem,
+  deleteWeightCheckIn,
   getEntryById,
   getSettings,
   getStore,
+  listAllEntries,
   listEntries,
+  listFavoriteMeals,
+  listPantryItems,
+  listSnapshots,
+  listWeightCheckIns,
   restoreEntry,
   resolveStoredTarget,
+  saveFavoriteMeal,
+  savePantryItem,
+  saveWeightCheckIn,
   setGoalForDate,
   softDeleteEntry,
   updateEntry,
@@ -28,10 +40,40 @@ import {
   type AiSettings,
   type AppSettings,
   type EntryInput,
+  type FavoriteMeal,
+  type FavoriteMealInput,
   type FoodEntry,
+  type PantryItem,
+  type PantryItemInput,
+  type WeightCheckIn,
 } from "@/lib/store";
 import { resolveAiConfig } from "@/lib/ai/config";
 import { scaleByGrams, scaleByQuantity } from "@/lib/scaling";
+import { localDateKey } from "@/lib/dates";
+import { computeGamification, type GamificationSummary } from "@/lib/gamification";
+import {
+  buildRelogEntriesFromFavorite,
+  buildRelogEntriesFromPantry,
+  buildRelogEntriesFromRecent,
+  deriveRecentMeals,
+  type RecentMeal,
+} from "@/lib/favorites";
+import {
+  buildCalorieSeries,
+  buildWeightTrend,
+  recalculateTdeeForWeight,
+} from "@/lib/trends";
+import type { GoalSelection, TdeeProfile } from "@/lib/tdee";
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayLocalDate(): string {
+  return localDateKey(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
+function resolveDeviceToday(candidate?: string): string {
+  return candidate && ISO_DATE_RE.test(candidate) ? candidate : todayLocalDate();
+}
 
 async function requireSession(): Promise<void> {
   const cookieStore = await cookies();
@@ -58,6 +100,8 @@ export interface DayView {
   settings: PublicSettings;
   // Non-secret effective provider/model summary (AC-3, P2-T5).
   aiConfigSummary: ReturnType<typeof resolveAiConfig>;
+  // Phase 4 streak, weekly target-hit dots, and milestone badges (AC-32).
+  gamification: GamificationSummary;
 }
 
 export interface ConfirmedAiItem {
@@ -72,7 +116,7 @@ export interface ConfirmedAiItem {
   assumptionNote?: string | null;
 }
 
-export async function getDay(localDate: string): Promise<DayView> {
+export async function getDay(localDate: string, deviceToday?: string): Promise<DayView> {
   await requireSession();
   const settings = getSettings();
   // Snapshot for the date if one was frozen; otherwise materialise the
@@ -85,6 +129,9 @@ export async function getDay(localDate: string): Promise<DayView> {
     theme: settings.theme,
     goal: settings.goal,
     manualGoal: settings.manualGoal,
+    tdeeProfile: settings.tdeeProfile,
+    tdeeGoalSelection: settings.tdeeGoalSelection,
+    autoRecalcTdee: settings.autoRecalcTdee,
   };
   return {
     date: localDate,
@@ -98,6 +145,12 @@ export async function getDay(localDate: string): Promise<DayView> {
     },
     settings: publicSettings,
     aiConfigSummary: resolveAiConfig(process.env, settings.aiSettings),
+    gamification: computeGamification({
+      entries: listAllEntries(),
+      snapshots: listSnapshots(),
+      currentGoal: currentTarget(),
+      todayLocalDate: resolveDeviceToday(deviceToday),
+    }),
   };
 }
 
@@ -164,6 +217,13 @@ export async function confirmEntryCorrection(
   if (patch.unit !== undefined) clean.unit = patch.unit ?? null;
   if (patch.assumptionNote !== undefined) clean.assumptionNote = patch.assumptionNote ?? null;
   return updateEntry(entryId, clean);
+}
+
+// Save a packaged product from a label photo or barcode scan into
+// Favorites/Pantry (P3-T3, AC-22); session-guarded like every action.
+export async function savePantryItemAction(input: PantryItemInput): Promise<PantryItem> {
+  await requireSession();
+  return savePantryItem(input);
 }
 
 // Non-secret AI provider/model switcher persistence (P2-T5, AC-5/AC-3).
@@ -258,11 +318,15 @@ export async function saveTheme(theme: "system" | "light" | "dark"): Promise<voi
 
 export async function applyGoal(
   localDate: string,
-  goal: { kcal: number; proteinG: number; carbsG: number; fatG: number; kind: "limit" | "surplus" }
+  goal: { kcal: number; proteinG: number; carbsG: number; fatG: number; kind: "limit" | "surplus" },
+  meta?: { profile: TdeeProfile; selection: GoalSelection },
 ): Promise<void> {
   await requireSession();
   setGoalForDate(localDate, goal);
-  updateSettings({ manualGoal: null });
+  updateSettings({
+    manualGoal: null,
+    ...(meta ? { tdeeProfile: meta.profile, tdeeGoalSelection: meta.selection } : {}),
+  });
 }
 
 export async function overrideGoal(
@@ -273,6 +337,178 @@ export async function overrideGoal(
   // Written as the viewed date's snapshot so the override takes effect
   // for that day at any time, even if a goal snapshot already exists (AC-30).
   applyManualOverride(localDate, input);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: Favorites/Pantry/Recent one-tap re-log, Trends/Weight, and
+// opt-in auto TDEE recalculation (P4-T2/P4-T3, AC-2/AC-11/AC-17/AC-19/
+// AC-22/AC-23/AC-24/AC-25/AC-26/AC-30).
+
+function favoriteItemFromEntry(entry: FoodEntry) {
+  return {
+    name: entry.name,
+    kcal: entry.kcal,
+    proteinG: entry.proteinG,
+    carbsG: entry.carbsG,
+    fatG: entry.fatG,
+    grams: entry.grams,
+    quantity: entry.quantity,
+    unit: entry.unit,
+    assumptionNote: entry.assumptionNote,
+  };
+}
+
+export async function getFavoritesAndRecents(): Promise<{
+  pantryItems: PantryItem[];
+  favoriteMeals: FavoriteMeal[];
+  recentMeals: RecentMeal[];
+}> {
+  await requireSession();
+  return {
+    pantryItems: listPantryItems(),
+    favoriteMeals: listFavoriteMeals(),
+    recentMeals: deriveRecentMeals(listAllEntries()),
+  };
+}
+
+export async function saveEntryToFavorites(entryId: string, name?: string): Promise<FavoriteMeal> {
+  await requireSession();
+  const entry = getEntryById(entryId);
+  if (!entry) throw new Error("Entry not found.");
+  return saveFavoriteMeal({
+    name: name?.trim() || entry.name,
+    items: [favoriteItemFromEntry(entry)],
+  });
+}
+
+export async function saveGroupToFavorites(groupId: string, name?: string): Promise<FavoriteMeal> {
+  await requireSession();
+  const entries = listAllEntries().filter((e) => e.groupId === groupId);
+  if (entries.length === 0) throw new Error("Grouped meal not found.");
+  return saveFavoriteMeal({
+    name: name?.trim() || entries.map((e) => e.name).join(" + "),
+    items: entries.map(favoriteItemFromEntry),
+  });
+}
+
+export async function saveFavoriteMealAction(input: FavoriteMealInput): Promise<FavoriteMeal> {
+  await requireSession();
+  return saveFavoriteMeal(input);
+}
+
+export async function deleteFavoriteMealAction(id: string): Promise<boolean> {
+  await requireSession();
+  return deleteFavoriteMeal(id);
+}
+
+export async function deletePantryItemAction(id: string): Promise<boolean> {
+  await requireSession();
+  return deletePantryItem(id);
+}
+
+export async function relogPantryItem(
+  pantryId: string,
+  localDate: string,
+  opts: { grams?: number } = {},
+): Promise<FoodEntry[]> {
+  await requireSession();
+  const item = listPantryItems().find((p) => p.id === pantryId);
+  if (!item) throw new Error("Pantry item not found.");
+  return createEntriesSubmission(buildRelogEntriesFromPantry(item, localDate, opts));
+}
+
+export async function relogFavoriteMeal(favoriteId: string, localDate: string): Promise<FoodEntry[]> {
+  await requireSession();
+  const favorite = listFavoriteMeals().find((f) => f.id === favoriteId);
+  if (!favorite) throw new Error("Favorite meal not found.");
+  return createEntriesSubmission(buildRelogEntriesFromFavorite(favorite, localDate));
+}
+
+export async function relogRecentMeal(
+  recent: RecentMeal | string,
+  localDate: string,
+): Promise<FoodEntry[]> {
+  await requireSession();
+  const resolved =
+    typeof recent === "string"
+      ? deriveRecentMeals(listAllEntries()).find((r) => r.key === recent)
+      : recent;
+  if (!resolved) throw new Error("Recent meal not found.");
+  return createEntriesSubmission(buildRelogEntriesFromRecent(resolved, localDate));
+}
+
+export async function getTrendsView(anchorDate: string) {
+  await requireSession();
+  const entries = listAllEntries();
+  const snapshots = listSnapshots();
+  const currentGoal = currentTarget();
+  const weightCheckIns = listWeightCheckIns();
+  return {
+    series7: buildCalorieSeries({
+      entries,
+      snapshots,
+      currentGoal,
+      anchorDate,
+      days: 7,
+    }),
+    series30: buildCalorieSeries({
+      entries,
+      snapshots,
+      currentGoal,
+      anchorDate,
+      days: 30,
+    }),
+    weightCheckIns,
+    weightTrend: buildWeightTrend(weightCheckIns),
+    autoRecalcTdee: getSettings().autoRecalcTdee,
+  };
+}
+
+export async function logWeightCheckIn(input: {
+  localDate: string;
+  weightKg: number;
+  note?: string | null;
+  todayLocalDate?: string;
+}): Promise<WeightCheckIn> {
+  await requireSession();
+  const record = saveWeightCheckIn({
+    localDate: input.localDate,
+    weightKg: input.weightKg,
+    note: input.note,
+  });
+  const settings = getSettings();
+  const checkIns = listWeightCheckIns();
+  const latest = checkIns[checkIns.length - 1];
+  if (
+    settings.autoRecalcTdee &&
+    settings.tdeeProfile &&
+    settings.tdeeGoalSelection &&
+    latest &&
+    latest.localDate === record.localDate
+  ) {
+    const recalculated = recalculateTdeeForWeight(
+      settings.tdeeProfile,
+      settings.tdeeGoalSelection,
+      record.weightKg,
+    );
+    const effectiveToday = resolveDeviceToday(input.todayLocalDate);
+    setGoalForDate(effectiveToday, recalculated);
+    updateSettings({
+      manualGoal: null,
+      tdeeProfile: { ...settings.tdeeProfile, weightKg: record.weightKg },
+    });
+  }
+  return record;
+}
+
+export async function deleteWeightCheckInAction(id: string): Promise<boolean> {
+  await requireSession();
+  return deleteWeightCheckIn(id);
+}
+
+export async function saveAutoRecalcTdee(enabled: boolean): Promise<void> {
+  await requireSession();
+  updateSettings({ autoRecalcTdee: enabled === true });
 }
 
 export async function changePasscode(current: string, next: string): Promise<{ ok: boolean; error?: string }> {

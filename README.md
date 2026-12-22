@@ -2,8 +2,10 @@
 
 Single-user, mobile-first installable web app for the Samsung Galaxy S26
 Plus. Calorie-first home screen, metric-only TDEE calculator, manual food
-logging (Phase 1), and AI natural-language text logging with web search
-and correction (Phase 2), with photo/barcode/voice logging in Phase 3.
+logging (Phase 1), AI natural-language text logging with web search
+and correction (Phase 2), photo/barcode/voice logging (Phase 3), and
+Favorites/Recent re-logging, history trends, weight check-ins, CSV/JSON
+export, and gamification (Phase 4).
 
 Planning documents: `SPEC.md` (acceptance criteria AC-1…AC-35),
 `ROADMAP.md`, `TASKS.md`, `MAP.md`, `ANSWERS.md`.
@@ -40,7 +42,8 @@ redeploy; all sessions are server-side and can be revoked by clearing the
 npm run gate        # lint + typecheck + unit/acceptance tests + production build
 npm test            # acceptance suite in tests/ (node --test)
 npm run test:e2e    # Playwright suite (added Phase 1 T2 scope; see TASKS.md)
-npm run eval:golden # opt-in LIVE golden-set run; needs keys in .env.local (see below)
+npm run eval:golden # opt-in LIVE Phase 2 golden-set run; needs keys in .env.local (see below)
+npm run eval:golden:phase3 # opt-in LIVE Phase 3 photo golden-set; needs keys + user photos
 ! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY" .next/static/
                     # secrets audit: build output must contain no key names/values
 ```
@@ -90,11 +93,102 @@ All keys are server-side only and must never use a `NEXT_PUBLIC_` prefix.
 - Rollback (app): promote the previous Vercel deployment or revert the
   Phase 2 commits; the Phase 1 manual loop is independent of AI/search.
 
+## Phase 3 photo, barcode, and voice capture
+
+- **Photo** in the bottom thumb-zone bar opens **Photo capture** with
+  **Nutrition label** (one photo + grams eaten, Australian per-100g panel,
+  `kJ / 4.184 -> kcal`) or **Meal photo(s)** (1–4 photos + optional note,
+  grouped card, My Food Defaults applied). Photos are resized/compressed
+  client-side to at most 1600px long edge and 1 MB each (3.5 MB total across
+  up to 4 photos) before `POST /api/ai/photo`. Unreadable/missing label fields
+  stay `null`, are flagged, and block **Confirm & Save** until entered
+  manually; **Retake photo** is offered. Label/preview results can be saved
+  to Favorites/Pantry via `savePantryItemAction` (per-100g nutrition + default
+  serving grams + optional barcode). Vision calls share the 20 req/min/session
+  soft rate limit with a 20s primary + 20s fallback retry; failures preserve
+  photos/note/grams with **Retry** and **Enter manually**.
+- **Barcode** opens **Barcode scanner** with camera decode via the
+  cross-browser `barcode-detector` WASM ponyfill (`zxing-wasm`; never native
+  `window.BarcodeDetector`), plus manual **Barcode number** entry and
+  **Upload barcode image** fallback. `POST /api/barcode/lookup` checks Open
+  Food Facts first (6s timeout, `kJ / 4.184` conversion), falls back to
+  Tavily web search (6s, shared rate limit), then on a double miss prompts
+  **Photograph nutrition label** (jumps into Label Photo mode) or **Enter
+  manually**. Hits show per-100g nutrition + source, ask for **Grams eaten**,
+  and flow into **Preview & Confirm** (saved only on **Confirm & Save**, on
+  the viewed/backdated date) with **Save to Favorites/Pantry**.
+- **Voice** records in-app with `MediaRecorder` (no browser speech-recognition
+  API), auto-stops at 60s, enforces 3.5 MB/MIME limits, and posts
+  `{ audioBase64, mimeType, sizeBytes, durationSeconds }` to
+  `POST /api/ai/transcribe`. OpenRouter transcription uses `TRANSCRIPTION_MODEL`
+  (default `xiaomi/mimo-v2.6-flash`) with a 20s timeout and 1 automatic retry,
+  sharing the 20 req/min/session soft limit; the transcript fills the editable
+  **Meal description** box before **Estimate**. Failures retain the recording
+  in memory with **Retry transcription** while manual typing stays available.
+- Live golden-set check (opt-in, U1/U3): `tests/fixtures/phase3-golden-manifest.json`
+  defines Australian label (±1 kcal / ±0.1g macros) and meal (±20% kcal /
+  ±25% macros or ±4g under 15g) cases. With user-supplied photos at the
+  manifest paths and live keys in `.env.local`, run
+  `npm run eval:golden:phase3`; without them it exits with instructions and
+  calls nothing. Automated `npm run gate` / `npm run test:e2e` stay offline.
+
+## Phase 4 history, favourites, trends, and gamification
+
+- **Favorites & Recent** (collapsed by default to keep the home screen
+  minimal): open the **Favorites & Recent** button to see **Pantry** items
+  (saved from Phase 3 label/barcode scans), saved **Favorites** (single items
+  and grouped meals), and derived **Recent meals**. One-tap **Re-log** copies
+  frozen kcal/P/C/F/portion/assumption values onto today or the viewed
+  backdated date, stamps a fresh `created_at`, assigns a fresh `group_id` for
+  grouped meals, and makes **zero** `/api/ai/*` or `/api/barcode/*` requests.
+  Pantry re-log defaults to `default_serving_grams` or accepts custom grams
+  with grams-first proportional scaling. Day entries and grouped cards have
+  **Save to Favorites**.
+- **Gamification (U2 definitions)**: a local calendar day counts toward the
+  logging **streak** when it has at least one confirmed (non-deleted) entry
+  after all edits/deletions. The current streak runs consecutively up to today,
+  or through yesterday when today has no entry yet (`0` otherwise); the longest
+  streak spans month/year boundaries. **Weekly target-hit dots** evaluate each
+  of the last 7 local days against that date's frozen `TargetSnapshot`:
+  `hit` when total kcal `<=` target for `limit` goals (Maintenance, Cutting,
+  manual override) or `>=` target for `surplus` (Bulking/custom positive
+  offset) goals, `miss` when outside, `empty` when no entries. **7/14/30-day
+  milestone badges** recompute dynamically on backdated logs, edits,
+  deletions, and undos.
+- **History & Trends**: **7 days** / **30 days** toggleable SVG **Calorie
+  trend chart** and averages, paired with each date's frozen historical target
+  (past days never change when goals change later). The metric **Weight log**
+  records `kg` check-ins (upsert on date, positive `weight_kg`), renders a
+  moving-average **Weight trend chart** and net `deltaKg`, and offers the
+  opt-in (default off) **Auto-recalculate TDEE on weight check-in** toggle.
+  When enabled with a saved TDEE profile/selection, logging the latest weight
+  recalculates via `calculateTdee` + `goalFromSelection` and updates today's
+  snapshot only, never rewriting completed past days.
+- **Export**: one-tap **Export CSV** and **Export JSON** in History & Trends
+  download from `GET /api/export?format=csv|json` (authenticated via the
+  session cookie; `401 UNAUTHORIZED`, `400 VALIDATION_ERROR` on missing/bad
+  format, `Content-Disposition: attachment`, `Cache-Control: no-store`). CSV
+  is RFC-4180 escaped with metric columns
+  `local_date,created_at,group_id,name,kcal,protein_g,carbs_g,fat_g,grams,quantity,unit,assumption_note`.
+  JSON is `schemaVersion: 1` with metric `units` and excludes soft-deleted
+  entries, `passcodeHash`, session tokens, and API keys.
+- **Migrations/rollback**: `supabase/migrations/0004_phase4_up.sql` creates
+  `public.favorite_meals`, `public.weight_checkins` (unique `local_date`,
+  positive `weight_kg`, index), and adds `tdee_profile`/`tdee_goal_selection`/
+  `auto_recalc_tdee` (`default false`) to `public.settings`;
+  `0004_phase4_down.sql` drops those tables and columns cleanly.
+
 ## Database
 
 Schema and down-migrations: `supabase/migrations/0001_phase1_up.sql` /
-`0001_phase1_down.sql`, plus `0002_phase2_up.sql` / `0002_phase2_down.sql`
-(adds/drops the non-secret `settings.ai_settings` jsonb column only).
+`0001_phase1_down.sql`, `0002_phase2_up.sql` / `0002_phase2_down.sql`
+(adds/drops the non-secret `settings.ai_settings` jsonb column only), and
+`0003_phase3_up.sql` / `0003_phase3_down.sql` (creates/drops
+`public.pantry_items` for Phase 3/4 Favorites/Pantry with per-100g metric
+nutrition, default serving grams, optional barcode, checks and barcode index),
+and `0004_phase4_up.sql` / `0004_phase4_down.sql` (creates/drops
+`public.favorite_meals` and `public.weight_checkins` and adds/drops the
+`settings` TDEE auto-recalc columns).
 
 ```bash
 npx supabase start        # local stack (requires Docker; Podman may work)
@@ -113,18 +207,25 @@ and is **not** production persistence.
   vars above in the Vercel project, apply the Supabase migrations to the
   hosted project.
 - Rollback: in Vercel, promote the previous deployment; for schema
-  rollback run `0002_phase2_down.sql` (Phase 2 settings only, other tables
-  unaffected) and, for Phase 1, `0001_phase1_down.sql` (data loss — export
-  first via the Phase 4 CSV/JSON export once available).
+  rollback run `0004_phase4_down.sql` (drops `public.favorite_meals`,
+  `public.weight_checkins`, and the Phase 4 settings columns only),
+  `0003_phase3_down.sql` (drops `public.pantry_items` only),
+  `0002_phase2_down.sql` (Phase 2 settings only, other tables unaffected),
+  and, for Phase 1, `0001_phase1_down.sql` (data loss — export first via the
+  `/api/export` CSV/JSON export).
 - Free-tier checklist: Vercel Hobby, Supabase free project; verify usage in
   both dashboards after first deploy.
 
 ## Phase status
 
-Phases 1–2 (foundation + manual loop; AI text logging, search, correction,
-Settings switcher, golden-set harness) are implemented in this repository
-with automated evidence (`npm run gate`, `npm run test:e2e`). Deferred
-residuals tracked in `TASKS.md`: live-key golden run and on-device latency
-(MV-4/MV-6), live Postgres migration execution (MV-5), and physical-device
-checks (Phase 5). Photo/barcode/voice, history/gamification, and
-release-hardening work follow `ROADMAP.md` phases 3–5.
+Phases 1–4 (foundation + manual loop; AI text logging, search, correction,
+Settings switcher, golden-set harness; photo, barcode, and voice capture;
+Favorites/Pantry/Recent re-logging, 7/30-day trends, weight check-ins with
+opt-in auto TDEE recalculation, CSV/JSON export, and streaks/dots/badges)
+are implemented in this repository with automated evidence (`npm run gate`,
+`npm run test:e2e`). Deferred residuals tracked in `TASKS.md`: live-key
+golden runs and on-device latency (MV-4/MV-6, P3-MV-2), live Postgres
+migration execution (MV-5, P3-MV-3, P4-MV-3), manual mobile/visual and
+spreadsheet checks (P4-MV-1/P4-MV-2), and physical-device checks including
+camera barcode scanning/voice (Phase 5, P3-MV-4). Release-hardening work
+follows `ROADMAP.md` phase 5.

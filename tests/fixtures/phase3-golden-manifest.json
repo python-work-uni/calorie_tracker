@@ -1,0 +1,77 @@
+{
+  "conversionRule": "kJ / 4.184",
+  "tolerances": {
+    "label": {
+      "kcalAbs": 1,
+      "macroAbsG": 0.1
+    },
+    "meal": {
+      "kcalPct": 0.2,
+      "macroPct": 0.25,
+      "macroFloorG": 4
+    }
+  },
+  "cases": [
+    {
+      "id": "label-yopro-kj",
+      "category": "label",
+      "toleranceProfile": "label",
+      "note": "Australian yoghurt tub; energy printed only in kJ",
+      "energyKjPer100g": 1673.6,
+      "photoPath": "tests/fixtures/phase3-photos/label-yopro.jpg",
+      "expectedPer100g": {
+        "energyKjPer100g": 1673.6,
+        "kcalPer100g": 400,
+        "proteinPer100g": 9.4,
+        "carbsPer100g": 3.6,
+        "fatPer100g": 0.2
+      }
+    },
+    {
+      "id": "label-weetbix-kj",
+      "category": "label",
+      "toleranceProfile": "label",
+      "note": "Australian cereal box; kJ and macros per 100g",
+      "energyKjPer100g": 1490,
+      "photoPath": "tests/fixtures/phase3-photos/label-weetbix.jpg",
+      "expectedPer100g": {
+        "energyKjPer100g": 1490,
+        "kcalPer100g": 356.1,
+        "proteinPer100g": 12.4,
+        "carbsPer100g": 67.0,
+        "fatPer100g": 1.4
+      }
+    },
+    {
+      "id": "meal-steak-mash",
+      "category": "meal",
+      "toleranceProfile": "meal",
+      "note": "Grilled rump steak with mashed potato",
+      "photoPaths": [
+        "tests/fixtures/phase3-photos/meal-steak-mash-1.jpg",
+        "tests/fixtures/phase3-photos/meal-steak-mash-2.jpg"
+      ],
+      "reference": {
+        "kcal": 630,
+        "proteinG": 52,
+        "carbsG": 34,
+        "fatG": 30
+      }
+    },
+    {
+      "id": "meal-salmon-salad",
+      "category": "meal",
+      "toleranceProfile": "meal",
+      "note": "Grilled salmon fillet with garden salad",
+      "photoPaths": [
+        "tests/fixtures/phase3-photos/meal-salmon-salad.jpg"
+      ],
+      "reference": {
+        "kcal": 485,
+        "proteinG": 40,
+        "carbsG": 12,
+        "fatG": 30
+      }
+    }
+  ]
+}
