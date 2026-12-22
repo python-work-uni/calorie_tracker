@@ -22,7 +22,7 @@ function pruneResponse(token: string, status: number, body: unknown) {
 export async function GET(request: Request) {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token || !validateSession(token)) {
+  if (!token || !(await validateSession(token))) {
     return NextResponse.json(
       { error: "Please sign in to export your data.", code: "UNAUTHORIZED" },
       { status: 401 },
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
 
   const dateStamp = new Date().toISOString().slice(0, 10);
   if (format === "csv") {
-    const csv = buildCsvExport(listAllEntries());
+    const csv = buildCsvExport(await listAllEntries());
     const res = new NextResponse(csv, {
       status: 200,
       headers: {
@@ -54,12 +54,12 @@ export async function GET(request: Request) {
   }
 
   const payload = buildJsonExport({
-    entries: listAllEntries(),
-    snapshots: listSnapshots(),
-    pantryItems: listPantryItems(),
-    favoriteMeals: listFavoriteMeals(),
-    weightCheckIns: listWeightCheckIns(),
-    settings: getSettings() as unknown as Record<string, unknown>,
+    entries: await listAllEntries(),
+    snapshots: await listSnapshots(),
+    pantryItems: await listPantryItems(),
+    favoriteMeals: await listFavoriteMeals(),
+    weightCheckIns: await listWeightCheckIns(),
+    settings: (await getSettings()) as unknown as Record<string, unknown>,
   });
   const res = new NextResponse(JSON.stringify(payload), {
     status: 200,

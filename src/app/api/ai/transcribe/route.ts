@@ -20,7 +20,7 @@ function errorResponse(token: string, status: number, body: unknown) {
 export async function POST(request: Request) {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token || !validateSession(token)) {
+  if (!token || !(await validateSession(token))) {
     return NextResponse.json(
       { error: "Please sign in to transcribe voice recordings.", code: "UNAUTHORIZED" },
       { status: 401 },

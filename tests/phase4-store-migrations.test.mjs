@@ -83,13 +83,13 @@ test("AC-11/AC-22/AC-23/AC-26/AC-30/P4-T1: store exports validated Favorites, Pa
   ]);
 
   // Normalized Phase 4 AppSettings defaults (opt-in autoRecalcTdee = false).
-  const initialSettings = store.getSettings();
+  const initialSettings = await store.getSettings();
   assert.equal(initialSettings.tdeeProfile, null, "tdeeProfile defaults to null");
   assert.equal(initialSettings.tdeeGoalSelection, null, "tdeeGoalSelection defaults to null");
   assert.equal(initialSettings.autoRecalcTdee, false, "autoRecalcTdee must default to false (opt-in, AC-26)");
 
   // FavoriteMeal CRUD (single + grouped) and metric validation.
-  const singleFav = store.saveFavoriteMeal({
+  const singleFav = await store.saveFavoriteMeal({
     name: "Morning flat white",
     items: [
       {
@@ -109,7 +109,7 @@ test("AC-11/AC-22/AC-23/AC-26/AC-30/P4-T1: store exports validated Favorites, Pa
   assert.equal(singleFav.kind, "single");
   assert.equal(singleFav.items.length, 1);
 
-  const groupFav = store.saveFavoriteMeal({
+  const groupFav = await store.saveFavoriteMeal({
     name: "Chicken & rice bowl",
     items: [
       { name: "Chicken breast", kcal: 240, proteinG: 46, carbsG: 0, fatG: 5, grams: 200 },
@@ -118,30 +118,30 @@ test("AC-11/AC-22/AC-23/AC-26/AC-30/P4-T1: store exports validated Favorites, Pa
   });
   assert.equal(groupFav.kind, "group");
   assert.equal(groupFav.items.length, 2);
-  assert.ok(store.listFavoriteMeals().some((f) => f.id === groupFav.id));
+  assert.ok((await store.listFavoriteMeals()).some((f) => f.id === groupFav.id));
 
-  assert.throws(
+  await assert.rejects(
     () => store.saveFavoriteMeal({ name: "   ", items: [{ name: "Egg", kcal: 70, proteinG: 6, carbsG: 0, fatG: 5 }] }),
     undefined,
     "blank favorite name must reject",
   );
-  assert.throws(
+  await assert.rejects(
     () => store.saveFavoriteMeal({ name: "Empty meal", items: [] }),
     undefined,
     "empty items array must reject",
   );
-  assert.throws(
+  await assert.rejects(
     () => store.saveFavoriteMeal({ name: "Negative kcal", items: [{ name: "Bad", kcal: -5, proteinG: 0, carbsG: 0, fatG: 0 }] }),
     undefined,
     "negative kcal in favorite item must reject",
   );
 
-  assert.equal(store.deleteFavoriteMeal(singleFav.id), true);
-  assert.ok(!store.listFavoriteMeals().some((f) => f.id === singleFav.id));
-  store.deleteFavoriteMeal(groupFav.id);
+  assert.equal(await store.deleteFavoriteMeal(singleFav.id), true);
+  assert.ok(!(await store.listFavoriteMeals()).some((f) => f.id === singleFav.id));
+  await store.deleteFavoriteMeal(groupFav.id);
 
   // deletePantryItem removes a saved pantry item.
-  const pantry = store.savePantryItem({
+  const pantry = await store.savePantryItem({
     name: "Phase4 Pantry Delete Probe",
     kcalPer100g: 150,
     proteinPer100g: 10,
@@ -149,54 +149,54 @@ test("AC-11/AC-22/AC-23/AC-26/AC-30/P4-T1: store exports validated Favorites, Pa
     fatPer100g: 3,
     defaultServingGrams: 50,
   });
-  assert.equal(store.deletePantryItem(pantry.id), true);
-  assert.ok(!store.listPantryItems().some((p) => p.id === pantry.id));
+  assert.equal(await store.deletePantryItem(pantry.id), true);
+  assert.ok(!(await store.listPantryItems()).some((p) => p.id === pantry.id));
 
   // WeightCheckIn CRUD + upsert on same localDate + positive kg validation.
-  const w1 = store.saveWeightCheckIn({ localDate: "2026-12-10", weightKg: 82.4, note: "morning" });
-  const w2 = store.saveWeightCheckIn({ localDate: "2026-12-12", weightKg: 81.9 });
-  const w1Updated = store.saveWeightCheckIn({ localDate: "2026-12-10", weightKg: 82.1, note: "corrected" });
+  const w1 = await store.saveWeightCheckIn({ localDate: "2026-12-10", weightKg: 82.4, note: "morning" });
+  const w2 = await store.saveWeightCheckIn({ localDate: "2026-12-12", weightKg: 81.9 });
+  const w1Updated = await store.saveWeightCheckIn({ localDate: "2026-12-10", weightKg: 82.1, note: "corrected" });
   assert.equal(w1Updated.id, w1.id, "saving a weight check-in on the same localDate must upsert in place");
   assert.equal(w1Updated.weightKg, 82.1);
 
-  const weights = store.listWeightCheckIns().filter((w) => w.localDate === "2026-12-10" || w.localDate === "2026-12-12");
+  const weights = (await store.listWeightCheckIns()).filter((w) => w.localDate === "2026-12-10" || w.localDate === "2026-12-12");
   assert.equal(weights.length, 2, "same-date upsert must not duplicate rows");
   assert.equal(weights[0].localDate, "2026-12-10", "listWeightCheckIns must order ascending by localDate");
   assert.equal(weights[1].localDate, "2026-12-12");
 
-  assert.throws(
+  await assert.rejects(
     () => store.saveWeightCheckIn({ localDate: "2026-12-11", weightKg: 0 }),
     undefined,
     "non-positive weightKg must reject (AC-23/AC-26)",
   );
-  assert.throws(
+  await assert.rejects(
     () => store.saveWeightCheckIn({ localDate: "2026-12-11", weightKg: -75 }),
     undefined,
     "negative weightKg must reject",
   );
-  assert.throws(
+  await assert.rejects(
     () => store.saveWeightCheckIn({ localDate: "not-a-date", weightKg: 80 }),
     undefined,
     "invalid localDate must reject",
   );
 
-  assert.equal(store.deleteWeightCheckIn(w1.id), true);
-  assert.equal(store.deleteWeightCheckIn(w2.id), true);
+  assert.equal(await store.deleteWeightCheckIn(w1.id), true);
+  assert.equal(await store.deleteWeightCheckIn(w2.id), true);
 
   // listAllEntries excludes soft-deleted entries and orders chronologically.
-  const eLate = store.createEntry({ localDate: "2026-11-02", name: "p4-all-late", kcal: 200, proteinG: 10, carbsG: 20, fatG: 5 });
-  const eEarly = store.createEntry({ localDate: "2026-11-01", name: "p4-all-early", kcal: 150, proteinG: 10, carbsG: 10, fatG: 5 });
-  const eDel = store.createEntry({ localDate: "2026-11-01", name: "p4-all-del", kcal: 100, proteinG: 5, carbsG: 5, fatG: 5 });
-  store.softDeleteEntry(eDel.id);
+  const eLate = await store.createEntry({ localDate: "2026-11-02", name: "p4-all-late", kcal: 200, proteinG: 10, carbsG: 20, fatG: 5 });
+  const eEarly = await store.createEntry({ localDate: "2026-11-01", name: "p4-all-early", kcal: 150, proteinG: 10, carbsG: 10, fatG: 5 });
+  const eDel = await store.createEntry({ localDate: "2026-11-01", name: "p4-all-del", kcal: 100, proteinG: 5, carbsG: 5, fatG: 5 });
+  await store.softDeleteEntry(eDel.id);
 
-  const subset = store.listAllEntries().filter((e) => e.name.startsWith("p4-all-"));
+  const subset = (await store.listAllEntries()).filter((e) => e.name.startsWith("p4-all-"));
   assert.deepEqual(
     subset.map((e) => e.name),
     ["p4-all-early", "p4-all-late"],
     "listAllEntries must exclude soft-deleted entries and order chronologically by localDate",
   );
-  store.softDeleteEntry(eLate.id);
-  store.softDeleteEntry(eEarly.id);
+  await store.softDeleteEntry(eLate.id);
+  await store.softDeleteEntry(eEarly.id);
 });
 
 test("AC-2/P4-T2/P4-T3/P4-T4: Phase 4 Server Actions in actions.ts exist and guard with requireSession()", () => {

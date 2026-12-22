@@ -21,7 +21,6 @@ import {
   deleteWeightCheckIn,
   getEntryById,
   getSettings,
-  getStore,
   listAllEntries,
   listEntries,
   listFavoriteMeals,
@@ -78,7 +77,7 @@ function resolveDeviceToday(candidate?: string): string {
 async function requireSession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token || !validateSession(token)) {
+  if (!token || !(await validateSession(token))) {
     if (token) cookieStore.delete(SESSION_COOKIE);
     redirect("/login");
   }
@@ -118,11 +117,11 @@ export interface ConfirmedAiItem {
 
 export async function getDay(localDate: string, deviceToday?: string): Promise<DayView> {
   await requireSession();
-  const settings = getSettings();
+  const settings = await getSettings();
   // Snapshot for the date if one was frozen; otherwise materialise the
   // currently active target for this date so later goal changes cannot
   // retroactively rewrite it (AC-25/AC-30).
-  const resolved = resolveStoredTarget(localDate);
+  const resolved = await resolveStoredTarget(localDate);
   const publicSettings: PublicSettings = {
     foodDefaults: settings.foodDefaults,
     aiSettings: settings.aiSettings,
@@ -135,7 +134,7 @@ export async function getDay(localDate: string, deviceToday?: string): Promise<D
   };
   return {
     date: localDate,
-    entries: listEntries(localDate),
+    entries: await listEntries(localDate),
     target: {
       kcal: resolved.kcal,
       proteinG: resolved.proteinG,
@@ -146,9 +145,9 @@ export async function getDay(localDate: string, deviceToday?: string): Promise<D
     settings: publicSettings,
     aiConfigSummary: resolveAiConfig(process.env, settings.aiSettings),
     gamification: computeGamification({
-      entries: listAllEntries(),
-      snapshots: listSnapshots(),
-      currentGoal: currentTarget(),
+      entries: await listAllEntries(),
+      snapshots: await listSnapshots(),
+      currentGoal: await currentTarget(),
       todayLocalDate: resolveDeviceToday(deviceToday),
     }),
   };
@@ -166,13 +165,13 @@ export async function addManualEntry(input: {
   unit: string | null;
 }): Promise<FoodEntry> {
   await requireSession();
-  return createEntry(input);
+  return await createEntry(input);
 }
 
 // Multi-item submission: items saved together share a group (AC-17).
 export async function addManualEntries(inputs: EntryInput[]): Promise<FoodEntry[]> {
   await requireSession();
-  return createEntriesSubmission(inputs);
+  return await createEntriesSubmission(inputs);
 }
 
 // The ONLY persisting path for AI estimates (AC-14): the /api/ai routes
@@ -193,7 +192,7 @@ export async function confirmAiEntries(localDate: string, items: ConfirmedAiItem
     groupId: null,
     assumptionNote: item.assumptionNote ?? null,
   }));
-  return createEntriesSubmission(inputs);
+  return await createEntriesSubmission(inputs);
 }
 
 // Confirming an AI correction updates the entry in place, preserving id,
@@ -203,7 +202,7 @@ export async function confirmEntryCorrection(
   patch: ConfirmedAiItem,
 ): Promise<FoodEntry | null> {
   await requireSession();
-  if (!getEntryById(entryId)) return null;
+  if (!(await getEntryById(entryId))) return null;
   const clean: Partial<
     Pick<FoodEntry, "name" | "kcal" | "proteinG" | "carbsG" | "fatG" | "grams" | "quantity" | "unit" | "assumptionNote">
   > = {};
@@ -216,14 +215,14 @@ export async function confirmEntryCorrection(
   if (patch.quantity !== undefined) clean.quantity = patch.quantity ?? null;
   if (patch.unit !== undefined) clean.unit = patch.unit ?? null;
   if (patch.assumptionNote !== undefined) clean.assumptionNote = patch.assumptionNote ?? null;
-  return updateEntry(entryId, clean);
+  return await updateEntry(entryId, clean);
 }
 
 // Save a packaged product from a label photo or barcode scan into
 // Favorites/Pantry (P3-T3, AC-22); session-guarded like every action.
 export async function savePantryItemAction(input: PantryItemInput): Promise<PantryItem> {
   await requireSession();
-  return savePantryItem(input);
+  return await savePantryItem(input);
 }
 
 // Non-secret AI provider/model switcher persistence (P2-T5, AC-5/AC-3).
@@ -233,7 +232,7 @@ export async function saveAiSettings(input: AiSettings): Promise<void> {
     input.primaryProvider === "openrouter" || input.primaryProvider === "opencode_go"
       ? input.primaryProvider
       : null;
-  updateSettings({
+  await updateSettings({
     aiSettings: {
       primaryProvider,
       opencodeGoModel: typeof input.opencodeGoModel === "string" ? input.opencodeGoModel : "",
@@ -256,16 +255,16 @@ export async function editEntry(
   }
 ): Promise<void> {
   await requireSession();
-  updateEntry(id, patch);
+  await updateEntry(id, patch);
 }
 
 export async function scaleEntryByGrams(id: string, grams: number): Promise<void> {
   await requireSession();
-  const all = listEntriesAll();
+  const all = await listAllEntries();
   const found = all.find((e) => e.id === id);
   if (!found) return;
   const scaled = scaleByGrams(found, grams);
-  updateEntry(id, {
+  await updateEntry(id, {
     kcal: scaled.kcal,
     proteinG: scaled.proteinG,
     carbsG: scaled.carbsG,
@@ -276,10 +275,10 @@ export async function scaleEntryByGrams(id: string, grams: number): Promise<void
 
 export async function scaleEntryByMultiplier(id: string, multiplier: number): Promise<void> {
   await requireSession();
-  const found = listEntriesAll().find((e) => e.id === id);
+  const found = (await listAllEntries()).find((e) => e.id === id);
   if (!found) return;
   const scaled = scaleByQuantity(found, multiplier);
-  updateEntry(id, {
+  await updateEntry(id, {
     kcal: scaled.kcal,
     proteinG: scaled.proteinG,
     carbsG: scaled.carbsG,
@@ -288,18 +287,14 @@ export async function scaleEntryByMultiplier(id: string, multiplier: number): Pr
   });
 }
 
-function listEntriesAll(): FoodEntry[] {
-  return getStore().entries.filter((e) => !e.deletedAt);
-}
-
 export async function deleteEntry(id: string): Promise<void> {
   await requireSession();
-  softDeleteEntry(id);
+  await softDeleteEntry(id);
 }
 
 export async function undoDeleteEntry(id: string): Promise<void> {
   await requireSession();
-  restoreEntry(id);
+  await restoreEntry(id);
 }
 
 export async function saveFoodDefaults(input: {
@@ -308,12 +303,12 @@ export async function saveFoodDefaults(input: {
   extraRules: string;
 }): Promise<void> {
   await requireSession();
-  updateSettings({ foodDefaults: input });
+  await updateSettings({ foodDefaults: input });
 }
 
 export async function saveTheme(theme: "system" | "light" | "dark"): Promise<void> {
   await requireSession();
-  updateSettings({ theme });
+  await updateSettings({ theme });
 }
 
 export async function applyGoal(
@@ -322,8 +317,8 @@ export async function applyGoal(
   meta?: { profile: TdeeProfile; selection: GoalSelection },
 ): Promise<void> {
   await requireSession();
-  setGoalForDate(localDate, goal);
-  updateSettings({
+  await setGoalForDate(localDate, goal);
+  await updateSettings({
     manualGoal: null,
     ...(meta ? { tdeeProfile: meta.profile, tdeeGoalSelection: meta.selection } : {}),
   });
@@ -336,7 +331,7 @@ export async function overrideGoal(
   await requireSession();
   // Written as the viewed date's snapshot so the override takes effect
   // for that day at any time, even if a goal snapshot already exists (AC-30).
-  applyManualOverride(localDate, input);
+  await applyManualOverride(localDate, input);
 }
 
 // ---------------------------------------------------------------------------
@@ -365,17 +360,17 @@ export async function getFavoritesAndRecents(): Promise<{
 }> {
   await requireSession();
   return {
-    pantryItems: listPantryItems(),
-    favoriteMeals: listFavoriteMeals(),
-    recentMeals: deriveRecentMeals(listAllEntries()),
+    pantryItems: await listPantryItems(),
+    favoriteMeals: await listFavoriteMeals(),
+    recentMeals: deriveRecentMeals(await listAllEntries()),
   };
 }
 
 export async function saveEntryToFavorites(entryId: string, name?: string): Promise<FavoriteMeal> {
   await requireSession();
-  const entry = getEntryById(entryId);
+  const entry = await getEntryById(entryId);
   if (!entry) throw new Error("Entry not found.");
-  return saveFavoriteMeal({
+  return await saveFavoriteMeal({
     name: name?.trim() || entry.name,
     items: [favoriteItemFromEntry(entry)],
   });
@@ -383,9 +378,9 @@ export async function saveEntryToFavorites(entryId: string, name?: string): Prom
 
 export async function saveGroupToFavorites(groupId: string, name?: string): Promise<FavoriteMeal> {
   await requireSession();
-  const entries = listAllEntries().filter((e) => e.groupId === groupId);
+  const entries = (await listAllEntries()).filter((e) => e.groupId === groupId);
   if (entries.length === 0) throw new Error("Grouped meal not found.");
-  return saveFavoriteMeal({
+  return await saveFavoriteMeal({
     name: name?.trim() || entries.map((e) => e.name).join(" + "),
     items: entries.map(favoriteItemFromEntry),
   });
@@ -393,17 +388,17 @@ export async function saveGroupToFavorites(groupId: string, name?: string): Prom
 
 export async function saveFavoriteMealAction(input: FavoriteMealInput): Promise<FavoriteMeal> {
   await requireSession();
-  return saveFavoriteMeal(input);
+  return await saveFavoriteMeal(input);
 }
 
 export async function deleteFavoriteMealAction(id: string): Promise<boolean> {
   await requireSession();
-  return deleteFavoriteMeal(id);
+  return await deleteFavoriteMeal(id);
 }
 
 export async function deletePantryItemAction(id: string): Promise<boolean> {
   await requireSession();
-  return deletePantryItem(id);
+  return await deletePantryItem(id);
 }
 
 export async function relogPantryItem(
@@ -412,16 +407,16 @@ export async function relogPantryItem(
   opts: { grams?: number } = {},
 ): Promise<FoodEntry[]> {
   await requireSession();
-  const item = listPantryItems().find((p) => p.id === pantryId);
+  const item = (await listPantryItems()).find((p) => p.id === pantryId);
   if (!item) throw new Error("Pantry item not found.");
-  return createEntriesSubmission(buildRelogEntriesFromPantry(item, localDate, opts));
+  return await createEntriesSubmission(buildRelogEntriesFromPantry(item, localDate, opts));
 }
 
 export async function relogFavoriteMeal(favoriteId: string, localDate: string): Promise<FoodEntry[]> {
   await requireSession();
-  const favorite = listFavoriteMeals().find((f) => f.id === favoriteId);
+  const favorite = (await listFavoriteMeals()).find((f) => f.id === favoriteId);
   if (!favorite) throw new Error("Favorite meal not found.");
-  return createEntriesSubmission(buildRelogEntriesFromFavorite(favorite, localDate));
+  return await createEntriesSubmission(buildRelogEntriesFromFavorite(favorite, localDate));
 }
 
 export async function relogRecentMeal(
@@ -431,18 +426,18 @@ export async function relogRecentMeal(
   await requireSession();
   const resolved =
     typeof recent === "string"
-      ? deriveRecentMeals(listAllEntries()).find((r) => r.key === recent)
+      ? deriveRecentMeals(await listAllEntries()).find((r) => r.key === recent)
       : recent;
   if (!resolved) throw new Error("Recent meal not found.");
-  return createEntriesSubmission(buildRelogEntriesFromRecent(resolved, localDate));
+  return await createEntriesSubmission(buildRelogEntriesFromRecent(resolved, localDate));
 }
 
 export async function getTrendsView(anchorDate: string) {
   await requireSession();
-  const entries = listAllEntries();
-  const snapshots = listSnapshots();
-  const currentGoal = currentTarget();
-  const weightCheckIns = listWeightCheckIns();
+  const entries = await listAllEntries();
+  const snapshots = await listSnapshots();
+  const currentGoal = await currentTarget();
+  const weightCheckIns = await listWeightCheckIns();
   return {
     series7: buildCalorieSeries({
       entries,
@@ -460,7 +455,7 @@ export async function getTrendsView(anchorDate: string) {
     }),
     weightCheckIns,
     weightTrend: buildWeightTrend(weightCheckIns),
-    autoRecalcTdee: getSettings().autoRecalcTdee,
+    autoRecalcTdee: (await getSettings()).autoRecalcTdee,
   };
 }
 
@@ -471,13 +466,13 @@ export async function logWeightCheckIn(input: {
   todayLocalDate?: string;
 }): Promise<WeightCheckIn> {
   await requireSession();
-  const record = saveWeightCheckIn({
+  const record = await saveWeightCheckIn({
     localDate: input.localDate,
     weightKg: input.weightKg,
     note: input.note,
   });
-  const settings = getSettings();
-  const checkIns = listWeightCheckIns();
+  const settings = await getSettings();
+  const checkIns = await listWeightCheckIns();
   const latest = checkIns[checkIns.length - 1];
   if (
     settings.autoRecalcTdee &&
@@ -492,8 +487,8 @@ export async function logWeightCheckIn(input: {
       record.weightKg,
     );
     const effectiveToday = resolveDeviceToday(input.todayLocalDate);
-    setGoalForDate(effectiveToday, recalculated);
-    updateSettings({
+    await setGoalForDate(effectiveToday, recalculated);
+    await updateSettings({
       manualGoal: null,
       tdeeProfile: { ...settings.tdeeProfile, weightKg: record.weightKg },
     });
@@ -503,27 +498,27 @@ export async function logWeightCheckIn(input: {
 
 export async function deleteWeightCheckInAction(id: string): Promise<boolean> {
   await requireSession();
-  return deleteWeightCheckIn(id);
+  return await deleteWeightCheckIn(id);
 }
 
 export async function saveAutoRecalcTdee(enabled: boolean): Promise<void> {
   await requireSession();
-  updateSettings({ autoRecalcTdee: enabled === true });
+  await updateSettings({ autoRecalcTdee: enabled === true });
 }
 
 export async function changePasscode(current: string, next: string): Promise<{ ok: boolean; error?: string }> {
   await requireSession();
-  if (!checkPasscode(current)) return { ok: false, error: "Current passcode is wrong." };
+  if (!(await checkPasscode(current))) return { ok: false, error: "Current passcode is wrong." };
   if (next.length < 6) return { ok: false, error: "New passcode must be at least 6 characters." };
-  updateSettings({ passcodeHash: hashPasscode(next) });
-  revokeAllSessions();
+  await updateSettings({ passcodeHash: hashPasscode(next) });
+  await revokeAllSessions();
   (await cookies()).delete(SESSION_COOKIE);
   return { ok: true };
 }
 
 export async function logout(): Promise<void> {
   const cookieStore = await cookies();
-  revokeSession(cookieStore.get(SESSION_COOKIE)?.value);
+  await revokeSession(cookieStore.get(SESSION_COOKIE)?.value);
   cookieStore.delete(SESSION_COOKIE);
   redirect("/login");
 }

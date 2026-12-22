@@ -228,7 +228,7 @@ test("AC-17/AC-22/AC-24/AC-25/P4-T2: re-logging Favorites and Recent meals prese
 
     const recentInputs = fav.buildRelogEntriesFromRecent(recent[0], "2026-12-16");
     assert.equal(recentInputs.length, 2);
-    const savedRecent = store.createEntriesSubmission(recentInputs);
+    const savedRecent = await store.createEntriesSubmission(recentInputs);
 
     assert.equal(savedRecent.length, 2);
     assert.ok(savedRecent[0].groupId, "re-logged grouped meal must receive a groupId (AC-17)");
@@ -240,7 +240,7 @@ test("AC-17/AC-22/AC-24/AC-25/P4-T2: re-logging Favorites and Recent meals prese
     assert.equal(savedRecent[0].assumptionNote, "raw Atlantic salmon", "re-log preserves assumption note");
 
     // Backdated date has a materialised target snapshot (AC-25).
-    const snap = store.resolveStoredTarget("2026-12-16");
+    const snap = await store.resolveStoredTarget("2026-12-16");
     assert.equal(snap.date, "2026-12-16");
 
     // Re-logging a saved single Favorite keeps frozen values and stays ungrouped.
@@ -267,14 +267,14 @@ test("AC-17/AC-22/AC-24/AC-25/P4-T2: re-logging Favorites and Recent meals prese
       },
       "2026-12-18",
     );
-    const savedFav = store.createEntriesSubmission(favInputs);
+    const savedFav = await store.createEntriesSubmission(favInputs);
     assert.equal(savedFav.length, 1);
     assert.equal(savedFav[0].groupId, null, "single favorite stays ungrouped");
     assert.equal(savedFav[0].kcal, 130);
     assert.equal(savedFav[0].proteinG, 28);
     assert.notEqual(savedFav[0].createdAt, oldCreatedAt, "re-logged favorite stamps fresh createdAt (AC-22)");
 
-    for (const e of [...savedRecent, ...savedFav]) store.softDeleteEntry(e.id);
+    for (const e of [...savedRecent, ...savedFav]) await store.softDeleteEntry(e.id);
   } finally {
     globalThis.fetch = origFetch;
   }

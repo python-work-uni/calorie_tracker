@@ -125,7 +125,7 @@ test("AC-11/AC-34/P3-AC-2: scaleLabelToItem flags energyKjPer100g as kcal and nu
 
 test("AC-11/AC-22/AC-23/P3-AC-3: savePantryItem rejects null macros instead of inventing 0g", async () => {
   const store = await loadModule("../src/lib/store.ts", ["savePantryItem"]);
-  assert.throws(
+  await assert.rejects(
     () =>
       store.savePantryItem({
         name: "Null macro probe",
@@ -138,7 +138,7 @@ test("AC-11/AC-22/AC-23/P3-AC-3: savePantryItem rejects null macros instead of i
     undefined,
     "null proteinPer100g must reject rather than coerce to 0",
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       store.savePantryItem({
         name: "Null kcal probe",

@@ -216,16 +216,108 @@ and is **not** production persistence.
 - Free-tier checklist: Vercel Hobby, Supabase free project; verify usage in
   both dashboards after first deploy.
 
+## Phase 5 release readiness (offline/code-ready)
+
+Phase 5 adds the production persistence adapter, security/session drills and
+secrets audit, performance harness, minimal online-only service worker, and
+the release/rollback runbook. No new SQL migrations are added; the existing
+Phase 1–4 schema (`0001`→`0004`) is unchanged.
+
+### Persistence: zero-dependency PostgREST adapter
+
+- When both `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are non-empty
+  (trimmed), store operations use a zero-dependency PostgREST `fetch` backend
+  against `${SUPABASE_URL}/rest/v1/<table>` with `apikey` and
+  `Authorization: Bearer` service-role headers (no `@supabase/supabase-js`
+  dependency). Tables mapped: `sessions`, `settings`, `entries`,
+  `entry_groups`, `target_snapshots`, `pantry_items`, `favorite_meals`,
+  `weight_checkins`.
+- When either variable is unset or blank, the process-local in-memory fallback
+  is used for offline development, tests, and CI (volatile, not production
+  persistence). Every store/auth operation is async and awaited by server
+  call sites.
+
+### Online-only service worker (U6)
+
+- `/sw.js` is served publicly from `public/sw.js` with scope `/`: install
+  calls `skipWaiting()`, activate calls `clients.claim()`, and the fetch
+  handler is a pure network pass-through with zero caching of API responses,
+  user data, HTML, or assets. Failed navigation requests return a clean,
+  self-contained offline notice (HTTP 503) mentioning the connection; the app
+  remains strictly online-only (AC-4).
+- The client registration component is mounted in `src/app/layout.tsx`
+  behind a `"serviceWorker" in navigator` guard and is enabled only in
+  production builds so dev/Playwright servers are unaffected. The manifest
+  keeps `display: "standalone"`, `start_url: "/"`, 192/512 icons, and
+  theme/background colors with no offline-data claims.
+
+### Security and secrets audit
+
+- Every `/api/*` route validates the server-side session first and returns
+  `401 { code: "UNAUTHORIZED" }` with no data/secret/stack leak; every Server
+  Action (except `logout`) awaits `requireSession()` before any store access.
+- Sessions use 180-day TTL, hashed-only server storage, rolling renewal on
+  use, expiry cleanup, and revocation on logout or passcode change (all
+  sessions). Cookie flags: `HttpOnly`, `SameSite=Lax`, `Path=/`,
+  `Max-Age=15552000`, and `Secure` in production.
+- Run `npm run audit:secrets` to scan tracked repo files, `.env*` handling,
+  public/client files, and `.next/static/` build output for server-only key
+  names/values (`OPENCODE_GO_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY`,
+  `FIRECRAWL_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `APP_PASSCODE_HASH`) and
+  any `NEXT_PUBLIC_` secret exposure. All keys remain server-only env vars.
+- **Passcode hash reset:** generate a new hash with
+  `node scripts/hash-passcode.mjs`; set a new `APP_PASSCODE_HASH` in the host
+  environment, redeploy, and clear the `sessions` table to revoke all existing
+  sessions.
+
+### Deployment (Vercel Hobby + Supabase) and rollback
+
+1. **Deploy:** push to the GitHub repository, import it into a Vercel Hobby
+   project, create Supabase production and scratch projects, apply the
+   `0001`→`0004` up migrations to the production database, and set
+   server-only Vercel env vars: `OPENCODE_GO_API_KEY`, `OPENROUTER_API_KEY`,
+   `TAVILY_API_KEY`, `FIRECRAWL_API_KEY`, `SUPABASE_URL`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `APP_PASSCODE_HASH` (and optional model/URL
+   overrides). Never commit env values or use `NEXT_PUBLIC_` for keys.
+2. **Rollback (app):** in Vercel promote the previous deployment (or revert
+   the Phase 5 commits). The service worker stores nothing, and unsetting
+   `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` returns to the in-memory
+   fallback while production rows remain intact in Supabase.
+3. **Rollback (database):** export data via `/api/export` first, then apply
+   the down migrations in order: `0004_phase4_down.sql`,
+   `0003_phase3_down.sql`, `0002_phase2_down.sql`, `0001_phase1_down.sql`.
+4. **Daily-use failover:** manual entry remains available when AI/search
+   providers fail or are unavailable — enter the meal manually with exact
+   calories/macros and nothing is lost.
+5. **Deferred live checks:** cloud provisioning/free-tier verification,
+   live golden sets, live SQL runs, physical S26 Plus install checks, and the
+   Vercel/Supabase rollback rehearsal are user-executed steps in
+   `RELEASE_CHECKLIST.md` (never claimed as passed by offline runs).
+
+### Phase 5 validation commands
+
+```bash
+npm run gate          # lint + typecheck + unit/acceptance tests + production build
+npm run test:e2e      # Playwright e2e suite (Phases 1–5 mocked-provider suites)
+npm run audit:secrets # repo + .next/static/ secrets audit
+npm run test:perf     # offline production-build performance pass (approved U5 budgets)
+! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY|APP_PASSCODE_HASH" .next/static/
+```
+
 ## Phase status
 
-Phases 1–4 (foundation + manual loop; AI text logging, search, correction,
+Phases 1–5 (foundation + manual loop; AI text logging, search, correction,
 Settings switcher, golden-set harness; photo, barcode, and voice capture;
 Favorites/Pantry/Recent re-logging, 7/30-day trends, weight check-ins with
-opt-in auto TDEE recalculation, CSV/JSON export, and streaks/dots/badges)
-are implemented in this repository with automated evidence (`npm run gate`,
-`npm run test:e2e`). Deferred residuals tracked in `TASKS.md`: live-key
+opt-in auto TDEE recalculation, CSV/JSON export, and streaks/dots/badges;
+release-readiness PostgREST persistence adapter, online-only service worker,
+security/session drills, secrets audit, and performance harness) are
+implemented in this repository with automated evidence (`npm run gate`,
+`npm run test:e2e`, `npm run audit:secrets`, `npm run test:perf`). Deferred
+residuals tracked in `TASKS.md` and `RELEASE_CHECKLIST.md`: live-key
 golden runs and on-device latency (MV-4/MV-6, P3-MV-2), live Postgres
 migration execution (MV-5, P3-MV-3, P4-MV-3), manual mobile/visual and
-spreadsheet checks (P4-MV-1/P4-MV-2), and physical-device checks including
-camera barcode scanning/voice (Phase 5, P3-MV-4). Release-hardening work
-follows `ROADMAP.md` phase 5.
+spreadsheet checks (P4-MV-1/P4-MV-2), physical-device checks including
+camera barcode scanning/voice and AC-1 install/launch (P3-MV-4, P5-MV-5),
+and live U1/free-tier provisioning plus the Vercel/Supabase rollback
+rehearsal.

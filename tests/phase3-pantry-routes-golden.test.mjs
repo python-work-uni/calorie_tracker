@@ -52,7 +52,7 @@ test("AC-11/AC-12/AC-22/AC-23/P3-T3: store exports savePantryItem, listPantryIte
     "findPantryItemByBarcode",
   ]);
 
-  const saved = store.savePantryItem({
+  const saved = await store.savePantryItem({
     name: "YoPRO Yoghurt",
     brand: "Danone",
     barcode: "9300605123456",
@@ -67,12 +67,12 @@ test("AC-11/AC-12/AC-22/AC-23/P3-T3: store exports savePantryItem, listPantryIte
   assert.equal(saved.barcode, "9300605123456");
   assert.equal(saved.defaultServingGrams, 160);
 
-  const found = store.findPantryItemByBarcode("9300605123456");
+  const found = await store.findPantryItemByBarcode("9300605123456");
   assert.ok(found, "saved pantry item must be retrievable by barcode");
   assert.equal(found.name, "YoPRO Yoghurt");
 
   // Upserting the same barcode updates in place instead of duplicating.
-  const updated = store.savePantryItem({
+  const updated = await store.savePantryItem({
     name: "YoPRO Vanilla Yoghurt",
     brand: "Danone",
     barcode: "9300605123456",
@@ -83,12 +83,12 @@ test("AC-11/AC-12/AC-22/AC-23/P3-T3: store exports savePantryItem, listPantryIte
     defaultServingGrams: 160,
     assumptionNote: "updated label",
   });
-  const matching = store.listPantryItems().filter((p) => p.barcode === "9300605123456");
+  const matching = (await store.listPantryItems()).filter((p) => p.barcode === "9300605123456");
   assert.equal(matching.length, 1, "re-saving the same barcode must upsert without creating duplicate rows");
   assert.equal(matching[0].name, "YoPRO Vanilla Yoghurt");
   assert.equal(updated.id, saved.id);
 
-  assert.throws(
+  await assert.rejects(
     () =>
       store.savePantryItem({
         name: "Bad item",
@@ -101,7 +101,7 @@ test("AC-11/AC-12/AC-22/AC-23/P3-T3: store exports savePantryItem, listPantryIte
     undefined,
     "negative kcalPer100g must reject",
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       store.savePantryItem({
         name: "Zero serving",

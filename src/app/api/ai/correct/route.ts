@@ -23,7 +23,7 @@ function errorResponse(token: string, status: number, body: Record<string, unkno
 export async function POST(request: Request) {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token || !validateSession(token)) {
+  if (!token || !(await validateSession(token))) {
     return NextResponse.json(
       { error: "Please sign in to use AI correction.", code: "UNAUTHORIZED" },
       { status: 401 },
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   }
   const forceWebSearch = body?.forceWebSearch === true;
 
-  const entry = getEntryById(entryId);
+  const entry = await getEntryById(entryId);
   if (!entry) {
     return errorResponse(token, 404, {
       error: "That entry could not be found. It may have been deleted.",
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const search = await searchWeb(`${entry.name} ${correctionText}`, {
     env: process.env,
     forceWebSearch,

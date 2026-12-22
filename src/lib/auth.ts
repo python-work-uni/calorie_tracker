@@ -1,6 +1,7 @@
 // Passcode hashing/verification and server-side sessions (AC-2, Q-020).
 // Server-only: uses node:crypto scrypt. The passcode itself is never stored;
 // only a salted hash (APP_PASSCODE_HASH early, settings override later).
+// Phase 5: every session read/write goes through the async store API.
 
 import {
   randomBytes,
@@ -8,13 +9,21 @@ import {
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
-import { getSettings, getStore } from "./store";
+import {
+  cleanupExpiredSessionRecords,
+  deleteAllSessionRecords,
+  deleteSessionRecord,
+  getSessionRecord,
+  getSettings,
+  saveSessionRecord,
+  updateSessionRecord,
+} from "./store.ts";
 import {
   hashToken,
   isSessionExpired,
   SESSION_TTL_MS,
   sessionExpiryMs,
-} from "./session";
+} from "./session.ts";
 
 export const SESSION_COOKIE = "session";
 
@@ -50,12 +59,13 @@ export function verifyPasscode(passcode: string, stored: string): boolean {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-function configuredPasscodeHash(): string | null {
-  return getSettings().passcodeHash ?? process.env.APP_PASSCODE_HASH ?? null;
+async function configuredPasscodeHash(): Promise<string | null> {
+  const settings = await getSettings();
+  return settings.passcodeHash ?? process.env.APP_PASSCODE_HASH ?? null;
 }
 
-export function checkPasscode(passcode: string): boolean {
-  const stored = configuredPasscodeHash();
+export async function checkPasscode(passcode: string): Promise<boolean> {
+  const stored = await configuredPasscodeHash();
   if (stored) return verifyPasscode(passcode, stored);
   // Development fallback only (no hash configured): documented in README.
   // Production deployments must set APP_PASSCODE_HASH.
@@ -65,12 +75,13 @@ export function checkPasscode(passcode: string): boolean {
   return false;
 }
 
-export function createSession(): { token: string; expiresAt: number } {
+export async function createSession(): Promise<{ token: string; expiresAt: number }> {
   const token = randomUUID() + "." + randomBytes(24).toString("hex");
   const now = Date.now();
   const expiresAt = sessionExpiryMs(now);
-  getStore().sessions.set(hashToken(token), {
-    tokenHash: hashToken(token),
+  const tokenHash = hashToken(token);
+  await saveSessionRecord({
+    tokenHash,
     createdAt: now,
     lastUsedAt: now,
     expiresAt,
@@ -78,27 +89,33 @@ export function createSession(): { token: string; expiresAt: number } {
   return { token, expiresAt };
 }
 
-export function validateSession(token: string | undefined): boolean {
+export async function validateSession(token: string | undefined): Promise<boolean> {
   if (!token) return false;
-  const store = getStore();
-  const record = store.sessions.get(hashToken(token));
+  const tokenHash = hashToken(token);
+  const record = await getSessionRecord(tokenHash);
   if (!record) return false;
   const now = Date.now();
   if (isSessionExpired(record.expiresAt, now)) {
-    store.sessions.delete(record.tokenHash);
+    await deleteSessionRecord(record.tokenHash);
     return false;
   }
   // Renewable on use (AC-2).
-  record.lastUsedAt = now;
-  record.expiresAt = sessionExpiryMs(now);
+  await updateSessionRecord(record.tokenHash, {
+    lastUsedAt: now,
+    expiresAt: sessionExpiryMs(now),
+  });
   return true;
 }
 
-export function revokeSession(token: string | undefined): void {
+export async function revokeSession(token: string | undefined): Promise<void> {
   if (!token) return;
-  getStore().sessions.delete(hashToken(token));
+  await deleteSessionRecord(hashToken(token));
 }
 
-export function revokeAllSessions(): void {
-  getStore().sessions.clear();
+export async function revokeAllSessions(): Promise<void> {
+  await deleteAllSessionRecords();
+}
+
+export async function cleanupExpiredSessions(nowMs: number = Date.now()): Promise<number> {
+  return await cleanupExpiredSessionRecords(nowMs);
 }

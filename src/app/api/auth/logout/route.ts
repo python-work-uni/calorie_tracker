@@ -4,7 +4,7 @@ import { revokeSession, SESSION_COOKIE } from "@/lib/auth";
 
 export async function POST() {
   const cookieStore = await cookies();
-  revokeSession(cookieStore.get(SESSION_COOKIE)?.value);
+  await revokeSession(cookieStore.get(SESSION_COOKIE)?.value);
   cookieStore.delete(SESSION_COOKIE);
   return NextResponse.json({ ok: true });
 }

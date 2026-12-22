@@ -5,7 +5,7 @@ import LoginForm from "./LoginForm";
 
 export default async function LoginPage() {
   const cookieStore = await cookies();
-  if (validateSession(cookieStore.get(SESSION_COOKIE)?.value)) {
+  if (await validateSession(cookieStore.get(SESSION_COOKIE)?.value)) {
     redirect("/");
   }
   return <LoginForm />;

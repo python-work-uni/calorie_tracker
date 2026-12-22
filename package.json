@@ -12,7 +12,9 @@
     "test:e2e": "playwright test",
     "gate": "npm run lint && npm run typecheck && npm test && npm run build",
     "eval:golden": "node scripts/eval-phase2-golden.mjs",
-    "eval:golden:phase3": "node scripts/eval-phase3-golden.mjs"
+    "eval:golden:phase3": "node scripts/eval-phase3-golden.mjs",
+    "audit:secrets": "node scripts/audit-secrets.mjs",
+    "test:perf": "node scripts/perf-phase5.mjs"
   },
   "dependencies": {
     "barcode-detector": "^3.2.6",

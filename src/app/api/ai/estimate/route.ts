@@ -23,7 +23,7 @@ function errorResponse(token: string, status: number, body: Record<string, unkno
 export async function POST(request: Request) {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token || !validateSession(token)) {
+  if (!token || !(await validateSession(token))) {
     return NextResponse.json(
       { error: "Please sign in to use AI estimation.", code: "UNAUTHORIZED" },
       { status: 401 },
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   }
   const forceWebSearch = body?.forceWebSearch === true;
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const search = await searchWeb(text, { env: process.env, forceWebSearch });
   const prompt = buildEstimatePrompt({
     text,

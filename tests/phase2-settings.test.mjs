@@ -18,18 +18,18 @@ test("AC-5/P2-T5: AppSettings carries non-secret aiSettings with unset defaults,
     "getSettings",
     "updateSettings",
   ]);
-  const initial = store.getSettings().aiSettings;
+  const initial = (await store.getSettings()).aiSettings;
   assert.ok(initial && typeof initial === "object", "settings must include an aiSettings object (P2-T5)");
   assert.equal(initial.primaryProvider, null, "unset primaryProvider default is null (resolver falls back to opencode_go)");
 
-  store.updateSettings({
+  await store.updateSettings({
     aiSettings: {
       primaryProvider: "openrouter",
       opencodeGoModel: "settings-primary-model",
       openrouterModel: "settings-fallback-model",
     },
   });
-  const saved = store.getSettings().aiSettings;
+  const saved = (await store.getSettings()).aiSettings;
   assert.equal(saved.primaryProvider, "openrouter");
   assert.equal(saved.opencodeGoModel, "settings-primary-model");
   assert.equal(saved.openrouterModel, "settings-fallback-model");

@@ -5,7 +5,7 @@ import Dashboard from "./Dashboard";
 
 export default async function HomePage() {
   const cookieStore = await cookies();
-  if (!validateSession(cookieStore.get(SESSION_COOKIE)?.value)) {
+  if (!(await validateSession(cookieStore.get(SESSION_COOKIE)?.value))) {
     redirect("/login");
   }
   return <Dashboard />;

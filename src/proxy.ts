@@ -15,6 +15,7 @@ export function proxy(request: NextRequest) {
     pathname === "/manifest.webmanifest" ||
     pathname === "/icon-192.png" ||
     pathname === "/icon-512.png" ||
+    pathname === "/sw.js" ||
     pathname === "/favicon.ico";
 
   if (isPublic || hasSessionCookie) {

@@ -412,6 +412,37 @@ never claimed as passed by automated runs:
   project apply the down migrations after `/api/export` and confirm the schema
   drops cleanly, then restore the up migrations.
 
+#### Phase 5 validation results (P5-T6)
+
+Final-tree validation (2026-12-22, offline with zero live keys):
+
+- `npm run gate` — PASS (eslint clean, typecheck clean, 125/125 unit and
+  acceptance tests, production build).
+- `npm run test:e2e` — PASS (Playwright Phases 1–5 suites, 39/39 tests).
+- `npm run audit:secrets` — PASS (tracked files, `.env*` handling, public
+  files, and `.next/static` build output scanned with no findings).
+- `npm run test:perf` — PASS on production build with mocked upstream AI and
+  mocked barcode transports; measured p50/p95:
+  - repeat-log Pantry one-tap re-log p50 68.8 ms / p95 72.7 ms (budget <= 300 ms)
+  - repeat-log Favorite one-tap re-log p50 68.9 ms / p95 70.8 ms (budget <= 300 ms)
+  - repeat-log Recent one-tap re-log p50 71.6 ms / p95 152.9 ms (budget <= 300 ms)
+  - manual entry local round-trip p50 78.7 ms / p95 90.2 ms (budget <= 300 ms)
+  - 4-photo client resize/compression total 963.4 ms (budget <= 1,500 ms),
+    total 3,014,676 bytes, max long edge 1,600 px, max photo 755,478 bytes
+  - input-to-preview app-side overhead p50 71.9 ms / p95 75.0 ms (budget
+    <= 500 ms excluding 250 ms mocked upstream inference; total p50 321.9 ms /
+    p95 325.0 ms; upstream caps remain 15s text, 20s vision/voice, 6s
+    OFF/Tavily, 8s Firecrawl)
+  - zero `/api/ai/*` and `/api/barcode/*` requests during repeat logging.
+- Production-build smoke — PASS (`next start` on localhost: `/login` 200,
+  `/sw.js` 200 JavaScript, `/manifest.webmanifest` 200 standalone, `/`
+  redirects unauthenticated to `/login`, unauthenticated `/api/export`
+  returns 401 `UNAUTHORIZED`).
+- Deferred (user-executed procedures, not executed here and never recorded as
+  passed): MV-4, MV-6, P3-MV-2, MV-5, P3-MV-3, P4-MV-3, P3-MV-4, P4-MV-1,
+  P4-MV-2, U1 cloud provisioning/free-tier verification, and the
+  Vercel/Supabase rollback rehearsal — see `RELEASE_CHECKLIST.md`.
+
 ## Approved Phase 2 decisions (2026-12-15)
 
 1. **U3 — Phase 2 text golden-set tolerances (approved 2026-12-15, encoded at `/acceptance`):**

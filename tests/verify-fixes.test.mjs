@@ -22,9 +22,9 @@ test("AC-25: entry dates freeze their snapshot; goal change backfills gaps with 
     "targetForDate",
   ]);
 
-  store.setGoalForDate("2030-01-01", goalA);
+  await store.setGoalForDate("2030-01-01", goalA);
   // Logging on 2030-01-02 materialises that date's snapshot under goalA.
-  store.createEntry({
+  await store.createEntry({
     localDate: "2030-01-02",
     name: "freeze probe",
     kcal: 100,
@@ -35,25 +35,25 @@ test("AC-25: entry dates freeze their snapshot; goal change backfills gaps with 
   // Changing the goal on 2030-01-05 must not rewrite 01-02, and the
   // snapshot-less 01-03/01-04 are backfilled with goalA (the then-active
   // target), not with goalB.
-  store.setGoalForDate("2030-01-05", goalB);
+  await store.setGoalForDate("2030-01-05", goalB);
 
   assert.equal(
-    store.resolveStoredTarget("2030-01-02").kcal,
+    (await store.resolveStoredTarget("2030-01-02")).kcal,
     2000,
     "past entry date keeps its frozen snapshot after goal change"
   );
   assert.equal(
-    targetForDate(store.listSnapshots(), goalB, "2030-01-03").kcal,
+    targetForDate((await store.listSnapshots()), goalB, "2030-01-03").kcal,
     2000,
     "gap day backfilled with previously active goal"
   );
   assert.equal(
-    targetForDate(store.listSnapshots(), goalB, "2030-01-04").kcal,
+    targetForDate((await store.listSnapshots()), goalB, "2030-01-04").kcal,
     2000,
     "gap day backfilled with previously active goal"
   );
   assert.equal(
-    store.resolveStoredTarget("2030-01-05").kcal,
+    (await store.resolveStoredTarget("2030-01-05")).kcal,
     3000,
     "goal-change date uses the new goal"
   );
@@ -65,14 +65,14 @@ test("AC-30: manual override wins for its date even when a snapshot already exis
     "applyManualOverride",
     "resolveStoredTarget",
   ]);
-  store.setGoalForDate("2030-02-01", goalA);
-  store.applyManualOverride("2030-02-01", {
+  await store.setGoalForDate("2030-02-01", goalA);
+  await store.applyManualOverride("2030-02-01", {
     kcal: 999,
     proteinG: 99,
     carbsG: 99,
     fatG: 33,
   });
-  const resolved = store.resolveStoredTarget("2030-02-01");
+  const resolved = await store.resolveStoredTarget("2030-02-01");
   assert.equal(resolved.kcal, 999, "override replaces the day snapshot (AC-30)");
   assert.equal(resolved.kind, "limit");
 });
@@ -82,7 +82,7 @@ test("AC-17: multi-item submission shares one groupId; single item stays ungroup
     "createEntriesSubmission",
   ]);
   const base = { localDate: "2030-03-01", proteinG: 1, carbsG: 1, fatG: 1 };
-  const grouped = store.createEntriesSubmission([
+  const grouped = await store.createEntriesSubmission([
     { ...base, name: "group item one", kcal: 100 },
     { ...base, name: "group item two", kcal: 200 },
   ]);
@@ -90,7 +90,7 @@ test("AC-17: multi-item submission shares one groupId; single item stays ungroup
   assert.ok(grouped[0].groupId, "multi-item submission must set a groupId");
   assert.equal(grouped[0].groupId, grouped[1].groupId, "items share one group");
 
-  const single = store.createEntriesSubmission([
+  const single = await store.createEntriesSubmission([
     { ...base, name: "solo item", kcal: 50 },
   ]);
   assert.equal(single[0].groupId, null, "single-item submission stays ungrouped");
