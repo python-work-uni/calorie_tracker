@@ -2,9 +2,9 @@
 
 ## Current phase
 
-**Phase 5 — Release readiness** (acceptance tests encoded 2026-12-22 on
-branch `factory/phase-5-release-readiness` from approved plan commit `cb7a4e3`
-on main `894e91d`; awaiting `/implement`)
+**Phase 5 — Release readiness** completed and verified `PASS` at commit
+`263fce2` (2026-12-22; report `.pipeline/verify-263fce2.md`); no active
+implementation phase — awaiting Board release review.
 
 Phase 5 executes the Board-approved **offline/code-ready** scope (2026-12-22):
 everything that can be built and proven locally/offline is in scope below,
@@ -52,7 +52,7 @@ criteria and required validation pass.
 
 ## Phase 5 tasks (planned 2026-12-22)
 
-- [ ] **P5-T1 Async store + Supabase PostgREST persistence adapter** (AC-2,
+- [x] **P5-T1 Async store + Supabase PostgREST persistence adapter** (AC-2,
   AC-4, AC-35, U1): convert `src/lib/store.ts` to an async store API and
   update every server call site (`src/app/actions.ts`, `src/lib/auth.ts`,
   `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/api/**/route.ts`)
@@ -69,7 +69,7 @@ criteria and required validation pass.
   the env vars are unset; inject `fetchImpl` for unit tests; non-2xx/network
   errors surface clearly without leaking the service-role key or silently
   losing state. No new SQL migrations are needed.
-- [ ] **P5-T2 Minimal online-only service worker and PWA hardening** (AC-1,
+- [x] **P5-T2 Minimal online-only service worker and PWA hardening** (AC-1,
   AC-4, U6): ship `public/sw.js` served at `/sw.js` with scope `/`
   (install/activate `skipWaiting` + `clients.claim`, network pass-through
   `fetch` handler, zero caching of API responses, user data, HTML, or
@@ -78,7 +78,7 @@ criteria and required validation pass.
   component mounted in `src/app/layout.tsx` without breaking dev or the
   Playwright dev servers. Keep manifest `display: standalone`, `start_url`,
   192/512 icons, theme/background colors; no offline-data claims.
-- [ ] **P5-T3 Security pass: route-family auth matrix, session drills, secrets audit** (AC-2, AC-3, AC-35): test every route family
+- [x] **P5-T3 Security pass: route-family auth matrix, session drills, secrets audit** (AC-2, AC-3, AC-35): test every route family
   unauthenticated with missing/bogus/expired/revoked cookies — `/` (redirect
   to `/login`), `/login` (public), every Server Action in
   `src/app/actions.ts` (rejected before any store access), API routes
@@ -97,7 +97,7 @@ criteria and required validation pass.
   `TAVILY_API_KEY`, `FIRECRAWL_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
   `APP_PASSCODE_HASH`) and any `NEXT_PUBLIC_` secret exposure; ensure keys
   and passcode hashes are never logged or sent to client props.
-- [ ] **P5-T4 Performance pass against approved Phase 5 thresholds** (AC-8,
+- [x] **P5-T4 Performance pass against approved Phase 5 thresholds** (AC-8,
   AC-10, AC-22, U5): add an offline automated harness (`npm run test:perf`)
   asserting the approved budgets on a production build with mocked
   transports: repeat logging (Favorites/Pantry/Recent one-tap re-log, zero
@@ -108,7 +108,7 @@ criteria and required validation pass.
   vision/voice, 6s OFF/Tavily, 8s Firecrawl). Assert zero `/api/ai/*` and
   `/api/barcode/*` requests during repeat logging and record measured
   p50/p95 numbers in the validation log.
-- [ ] **P5-T5 Release runbook, rollback documentation, and AC-1..AC-35 evidence matrix** (AC-1, AC-3, AC-4, AC-35; supporting all ACs):
+- [x] **P5-T5 Release runbook, rollback documentation, and AC-1..AC-35 evidence matrix** (AC-1, AC-3, AC-4, AC-35; supporting all ACs):
   update `README.md` with Phase 5 status, PostgREST persistence env behavior,
   online-only service-worker behavior, Vercel + Supabase deployment steps,
   env-var names only (never values), passcode-hash reset procedure (Q-020:
@@ -123,7 +123,7 @@ criteria and required validation pass.
   Android (primary), Chrome, and Brave, and the Vercel/Supabase rollback
   rehearsal. Docs must match the implementation exactly; no evidence may be
   claimed that is absent from the tree.
-- [ ] **P5-T6 Phase 5 validation and evidence reconciliation** (all
+- [x] **P5-T6 Phase 5 validation and evidence reconciliation** (all
   AC-1..AC-35): on the final tree run `npm run gate`, `npm run test:e2e`,
   `npm run audit:secrets`, `npm run test:perf`, and a production-build
   smoke; record results in `TASKS.md` with deferred live/device items
@@ -916,6 +916,30 @@ together if a different shape is chosen):
   `target_snapshots`, `sessions`, and `settings` are unaffected.
 
 ## Completed
+
+### Phase 5: Release readiness (completed and verified 2026-12-22, commit `263fce2`)
+
+Verified `PASS` at commit `263fce2` (2026-12-22; verification report:
+`.pipeline/verify-263fce2.md`; 0 open findings; 0 material gaps). Verified
+P5-AC-1..P5-AC-10 and global AC-1..AC-35 in the Board-approved offline/
+code-ready scope. Implemented P5-T1–P5-T6: async store + zero-dependency
+PostgREST persistence adapter with in-memory fallback, minimal online-only
+`/sw.js` service worker + registration/manifest hardening, route-family auth
+matrix + session drills + `npm run audit:secrets`, offline production-build
+`npm run test:perf` harness against the approved U5 thresholds, README
+runbook/rollback/passcode-reset docs, and `RELEASE_CHECKLIST.md` AC-1..AC-35
+evidence matrix. Verified evidence at `263fce2` (independent re-run):
+`npm run gate` PASS (125/125 tests + production build), `npm run test:e2e`
+PASS (39/39), `npm run audit:secrets` PASS, `npm run test:perf` PASS (all
+approved p50/p95 and 4-photo budgets met, zero `/api/ai/*` or
+`/api/barcode/*` during repeat logging), `.next/static/` secrets grep clean,
+and production-build smoke PASS. **Deferred residuals — never recorded as
+passed:** U1 cloud provisioning/free-tier verification (AC-4 completion),
+live SQL migrations (`MV-5`, `P3-MV-3`, `P4-MV-3`), live golden sets (`MV-4`,
+`MV-6`, `P3-MV-2`), physical S26 Plus checks (`AC-1` completion, `P3-MV-4`,
+`P4-MV-1`, `P4-MV-2`, `U6`), live route/latency spot-checks, and the
+Vercel/Supabase rollback rehearsal — all user-executed procedures in
+`RELEASE_CHECKLIST.md`.
 
 ### Phase 4: History, favourites, trends, and gamification (completed and verified 2026-12-18, commit `c696fea`)
 

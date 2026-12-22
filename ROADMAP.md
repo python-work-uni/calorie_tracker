@@ -229,7 +229,15 @@ physical-device pass) remains tracked in `TASKS.md`.
 - Manual: seeded-history visual pass; export opened in a spreadsheet and
   as JSON text.
 
-## Phase 5: Release readiness
+## Phase 5: Release readiness [DONE]
+
+Status: **Completed** — verified `PASS` at commit `263fce2` (2026-12-22;
+verification report: `.pipeline/verify-263fce2.md`; 0 open findings).
+Verified P5-AC-1..P5-AC-10 and global AC-1..AC-35 in the approved
+offline/code-ready scope; P5-T1–P5-T6 implemented and recorded under
+`## Completed` in `TASKS.md`. Deferred live/cloud/SQL/golden/device checks and
+the rollback rehearsal remain user-executed steps in `RELEASE_CHECKLIST.md`
+and are never recorded as passed.
 
 **Scope approved 2026-12-22 (Option (a) offline/code-ready):** this automated
 run ships and verifies everything that can be built and proven
@@ -243,7 +251,8 @@ deployment/rollback/passcode-reset runbook. Live cloud deployment, live SQL
 migrations, live golden sets, the rollback rehearsal, and physical S26 Plus
 device checks are explicitly deferred to the user-executed
 `RELEASE_CHECKLIST.md` and are never recorded as passed here. Detailed
-tasks: `TASKS.md` (`P5-T1`–`P5-T6`, awaiting Board plan approval).
+tasks: `TASKS.md` (`P5-T1`–`P5-T6`, completed and verified `PASS` at commit
+`263fce2`; see `.pipeline/verify-263fce2.md`).
 
 ### Outcome
 

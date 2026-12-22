@@ -44,7 +44,7 @@ npm test            # acceptance suite in tests/ (node --test)
 npm run test:e2e    # Playwright suite (added Phase 1 T2 scope; see TASKS.md)
 npm run eval:golden # opt-in LIVE Phase 2 golden-set run; needs keys in .env.local (see below)
 npm run eval:golden:phase3 # opt-in LIVE Phase 3 photo golden-set; needs keys + user photos
-! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY" .next/static/
+! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY|APP_PASSCODE_HASH" .next/static/
                     # secrets audit: build output must contain no key names/values
 ```
 
