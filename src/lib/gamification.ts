@@ -30,18 +30,26 @@ export interface GamificationSummary {
 }
 
 export function computeGamification(input: {
-  entries: FoodEntry[];
+  entries?: FoodEntry[];
+  dailyTotals?: Array<{ localDate: string; kcal: number }>;
   snapshots: TargetSnapshot[];
   currentGoal: DailyGoalLike;
   todayLocalDate: string;
 }): GamificationSummary {
-  const { entries, snapshots, currentGoal, todayLocalDate } = input;
-  const active = entries.filter((e) => !e.deletedAt);
+  const { snapshots, currentGoal, todayLocalDate } = input;
   const dayTotals = new Map<string, { kcal: number }>();
-  for (const entry of active) {
-    const existing = dayTotals.get(entry.localDate);
-    if (existing) existing.kcal += entry.kcal;
-    else dayTotals.set(entry.localDate, { kcal: entry.kcal });
+  if (Array.isArray(input.dailyTotals)) {
+    // Lightweight logged-dates input (P8-AC-2): date keys + kcal only.
+    for (const total of input.dailyTotals) {
+      dayTotals.set(total.localDate, { kcal: total.kcal });
+    }
+  } else {
+    const active = (input.entries ?? []).filter((e) => !e.deletedAt);
+    for (const entry of active) {
+      const existing = dayTotals.get(entry.localDate);
+      if (existing) existing.kcal += entry.kcal;
+      else dayTotals.set(entry.localDate, { kcal: entry.kcal });
+    }
   }
 
   // U2: current streak ends today, or yesterday if today has no entry yet.

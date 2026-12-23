@@ -134,8 +134,20 @@ export interface EntryInput {
   assumptionNote?: string | null;
 }
 
+// Documented cap for bounded recent-meal queries (P8-AC-2).
+export const RECENT_ENTRIES_CAP = 100;
+
+export interface DailyLogTotal {
+  localDate: string;
+  kcal: number;
+}
+
 export interface PersistenceBackend {
   listEntries(localDate: string): Promise<FoodEntry[]>;
+  listEntriesInRange(startDate: string, endDate: string): Promise<FoodEntry[]>;
+  listSnapshotsInRange(startDate: string, endDate: string): Promise<TargetSnapshot[]>;
+  listDailyLogTotals(): Promise<DailyLogTotal[]>;
+  listRecentEntries(limit?: number): Promise<FoodEntry[]>;
   createEntry(input: EntryInput): Promise<FoodEntry>;
   createEntriesSubmission(inputs: EntryInput[]): Promise<FoodEntry[]>;
   currentTarget(): Promise<Omit<TargetSnapshot, "date">>;
@@ -370,6 +382,45 @@ function createMemoryBackend(): PersistenceBackend {
       return getStore()
         .entries.filter((e) => e.localDate === localDate && !e.deletedAt)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+    async listEntriesInRange(startDate, endDate) {
+      return getStore()
+        .entries.filter(
+          (e) => !e.deletedAt && e.localDate >= startDate && e.localDate <= endDate,
+        )
+        .sort(
+          (a, b) =>
+            a.localDate.localeCompare(b.localDate) ||
+            a.createdAt.localeCompare(b.createdAt),
+        );
+    },
+    async listSnapshotsInRange(startDate, endDate) {
+      return getStore()
+        .snapshots.filter((s) => s.date >= startDate && s.date <= endDate)
+        .sort((a, b) => a.date.localeCompare(b.date));
+    },
+    async listDailyLogTotals() {
+      const totals = new Map<string, number>();
+      for (const entry of getStore().entries) {
+        if (entry.deletedAt) continue;
+        totals.set(entry.localDate, (totals.get(entry.localDate) ?? 0) + entry.kcal);
+      }
+      return [...totals.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([localDate, kcal]) => ({ localDate, kcal }));
+    },
+    async listRecentEntries(limit = RECENT_ENTRIES_CAP) {
+      const requested =
+        typeof limit === "number" && Number.isFinite(limit) ? Math.floor(limit) : RECENT_ENTRIES_CAP;
+      const cap = Math.max(0, Math.min(requested, RECENT_ENTRIES_CAP));
+      return getStore()
+        .entries.filter((e) => !e.deletedAt)
+        .sort(
+          (a, b) =>
+            b.localDate.localeCompare(a.localDate) ||
+            b.createdAt.localeCompare(a.createdAt),
+        )
+        .slice(0, cap);
     },
     async createEntry(input) {
       return memoryCreateEntry(input);
@@ -1035,7 +1086,7 @@ function createPostgrestBackend({
     table: string,
     options: {
       method?: "GET" | "POST" | "PATCH" | "DELETE";
-      query?: Record<string, string>;
+      query?: Record<string, string | string[]>;
       body?: unknown;
       prefer?: string;
     } = {},
@@ -1043,7 +1094,8 @@ function createPostgrestBackend({
     const method = options.method ?? "GET";
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(options.query ?? {})) {
-      params.append(key, value);
+      const values = Array.isArray(value) ? value : [value];
+      for (const item of values) params.append(key, item);
     }
     const qs = params.toString();
     const url = `${base}/${table}${qs ? `?${qs}` : ""}`;
@@ -1263,6 +1315,70 @@ function createPostgrestBackend({
       return rowsOf(result)
         .map(rowToEntry)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+    async listEntriesInRange(startDate, endDate) {
+      const result = await request("entries", {
+        query: {
+          local_date: [`gte.${startDate}`, `lte.${endDate}`],
+          deleted_at: "is.null",
+          order: "local_date.asc,created_at.asc",
+        },
+      });
+      return rowsOf(result)
+        .map(rowToEntry)
+        .sort(
+          (a, b) =>
+            a.localDate.localeCompare(b.localDate) ||
+            a.createdAt.localeCompare(b.createdAt),
+        );
+    },
+    async listSnapshotsInRange(startDate, endDate) {
+      const result = await request("target_snapshots", {
+        query: {
+          local_date: [`gte.${startDate}`, `lte.${endDate}`],
+          order: "local_date.asc",
+        },
+      });
+      return rowsOf(result)
+        .map(rowToSnapshot)
+        .sort((a, b) => a.date.localeCompare(b.date));
+    },
+    async listDailyLogTotals() {
+      const result = await request("entries", {
+        query: {
+          select: "local_date,kcal",
+          deleted_at: "is.null",
+          order: "local_date.asc",
+        },
+      });
+      const totals = new Map<string, number>();
+      for (const row of rowsOf(result)) {
+        const localDate = String(row.local_date ?? "");
+        totals.set(localDate, (totals.get(localDate) ?? 0) + num(row.kcal));
+      }
+      return [...totals.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([localDate, kcal]) => ({ localDate, kcal }));
+    },
+    async listRecentEntries(limit = RECENT_ENTRIES_CAP) {
+      const requested =
+        typeof limit === "number" && Number.isFinite(limit) ? Math.floor(limit) : RECENT_ENTRIES_CAP;
+      const cap = Math.max(0, Math.min(requested, RECENT_ENTRIES_CAP));
+      const result = await request("entries", {
+        query: {
+          deleted_at: "is.null",
+          order: "local_date.desc,created_at.desc",
+          limit: String(cap),
+        },
+      });
+      return rowsOf(result)
+        .map(rowToEntry)
+        .sort(
+          (a, b) =>
+            b.localDate.localeCompare(a.localDate) ||
+            b.createdAt.localeCompare(a.createdAt),
+        )
+        .slice(0, cap);
     },
     async createEntry(input) {
       const entry: FoodEntry = {

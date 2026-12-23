@@ -281,8 +281,11 @@ export default function Dashboard({
 }) {
   const [date, setDate] = useState<string>(() => initialDate ?? initialDay?.date ?? todayKey());
   const [day, setDay] = useState<DayView | null>(() => initialDay ?? null);
-  // Hide a previous date's rows while the newly selected uncached date loads.
-  const visibleDay = day && day.date === date ? day : null;
+  // Phase 8 (P8-AC-3): explicit loading state while an uncached date loads;
+  // previous date's rows are hidden until the matching day view arrives.
+  const [dayLoading, setDayLoading] = useState(false);
+  const loadSeqRef = useRef(0);
+  const visibleDay = dayLoading ? null : day && day.date === date ? day : null;
   const [error, setError] = useState<string | null>(null);
   const [pendingEntries, setPendingEntries] = useState<PendingEntry[]>([]);
   const pendingSeqRef = useRef(0);
@@ -404,6 +407,9 @@ export default function Dashboard({
       cache.set(targetDate, snapshot);
     }
     if (dateRef.current === targetDate) {
+      // A write snapshot for the visible date supersedes any in-flight read.
+      loadSeqRef.current += 1;
+      setDayLoading(false);
       setDay(snapshot.day);
       setTrends(snapshot.trends);
       setTrendsError(null);
@@ -413,27 +419,34 @@ export default function Dashboard({
 
   const load = useCallback(async (d: string) => {
     const startVersion = snapshotVersionRef.current.get(d) ?? 0;
+    // Monotonic request generation: only the latest selected date/load may
+    // apply its snapshot; delayed out-of-order responses are ignored.
+    const seq = ++loadSeqRef.current;
+    setDayLoading(true);
+    setStatusMessage(`Loading entries for ${d}…`);
     try {
       const deviceToday = todayKey();
       // Legacy-compatible pair; the shared server loader dedupes the reads
       // inside each request, and results are cached per date on the client.
       const [dayView, trendsView] = await Promise.all([getDay(d, deviceToday), getTrendsView(d)]);
+      if (loadSeqRef.current !== seq || dateRef.current !== d) return;
       // If a write landed for this date while the read was in flight, keep the
       // newer write snapshot instead of overwriting it with the stale read.
       if ((snapshotVersionRef.current.get(d) ?? 0) !== startVersion) return;
       const snapshot: DashboardSnapshot = { day: dayView, trends: trendsView };
       cacheRef.current?.set(d, snapshot);
-      if (dateRef.current === d) {
-        setDay(dayView);
-        setTrends(trendsView);
-        setTrendsError(null);
-        setError(null);
-        applyThemeSetting(dayView.settings.theme);
-      }
+      setDay(dayView);
+      setTrends(trendsView);
+      setTrendsError(null);
+      setError(null);
+      applyThemeSetting(dayView.settings.theme);
+      setDayLoading(false);
+      setStatusMessage(`Loaded entries for ${d}.`);
     } catch {
-      if (dateRef.current === d) {
-        setError("Could not load this day. Your entries were not changed — please reload.");
-      }
+      if (loadSeqRef.current !== seq || dateRef.current !== d) return;
+      setDayLoading(false);
+      setError("Could not load this day. Your entries were not changed — please reload.");
+      setStatusMessage("Could not load this day.");
     }
   }, []);
 
@@ -647,6 +660,9 @@ export default function Dashboard({
     setDate(d);
     const cached = cacheRef.current?.get(d);
     if (cached) {
+      // Cached selection supersedes any in-flight uncached read.
+      loadSeqRef.current += 1;
+      setDayLoading(false);
       setDay(cached.day);
       setTrends(cached.trends);
       setTrendsError(null);
@@ -1876,8 +1892,21 @@ export default function Dashboard({
       ) : null}
 
       {/* Day list (AC-17) */}
-      <section style={{ marginTop: 16, display: "grid", gap: 10 }} aria-label="Entries for the day">
-        {visibleDay === null && pendingForDate.length === 0 ? (
+      <section
+        style={{ marginTop: 16, display: "grid", gap: 10 }}
+        aria-label="Entries for the day"
+        aria-busy={dayLoading ? "true" : undefined}
+      >
+        {dayLoading ? (
+          <div
+            data-day-loading="true"
+            className="card"
+            style={{ padding: 12, display: "flex", alignItems: "center", gap: 8 }}
+          >
+            <Spinner />
+            <span className="muted">Loading entries…</span>
+          </div>
+        ) : visibleDay === null && pendingForDate.length === 0 ? (
           <p className="muted">Loading entries…</p>
         ) : rows.length === 0 && pendingForDate.length === 0 ? (
           <p className="muted">No entries for this day yet. Use Manual entry below.</p>

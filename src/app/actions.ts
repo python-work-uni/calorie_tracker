@@ -15,7 +15,6 @@ import {
   applyManualOverride,
   createEntriesSubmission,
   createEntry,
-  currentTarget,
   deleteFavoriteMeal,
   deletePantryItem,
   deleteWeightCheckIn,
@@ -24,7 +23,7 @@ import {
   listAllEntries,
   listFavoriteMeals,
   listPantryItems,
-  listSnapshots,
+  listRecentEntries,
   listWeightCheckIns,
   restoreEntry,
   saveFavoriteMeal,
@@ -45,6 +44,7 @@ import {
 } from "@/lib/store";
 import {
   loadDashboardData,
+  loadTrendsData,
   type DashboardMutationResult,
   type DashboardSnapshot,
 } from "@/lib/dashboard-data";
@@ -58,11 +58,7 @@ import {
   deriveRecentMeals,
   type RecentMeal,
 } from "@/lib/favorites";
-import {
-  buildCalorieSeries,
-  buildWeightTrend,
-  recalculateTdeeForWeight,
-} from "@/lib/trends";
+import { recalculateTdeeForWeight } from "@/lib/trends";
 import type { GoalSelection, TdeeProfile } from "@/lib/tdee";
 
 export type { DayView, PublicSettings, TrendsData } from "@/lib/dashboard-data";
@@ -104,6 +100,12 @@ async function snapshotFor(
     localDate,
     ...(deviceToday ? { deviceToday } : {}),
   });
+}
+
+export interface FavoritesAndRecents {
+  pantryItems: PantryItem[];
+  favoriteMeals: FavoriteMeal[];
+  recentMeals: RecentMeal[];
 }
 
 export interface ConfirmedAiItem {
@@ -414,16 +416,12 @@ function favoriteItemFromEntry(entry: FoodEntry) {
   };
 }
 
-export async function getFavoritesAndRecents(): Promise<{
-  pantryItems: PantryItem[];
-  favoriteMeals: FavoriteMeal[];
-  recentMeals: RecentMeal[];
-}> {
+export async function getFavoritesAndRecents(): Promise<FavoritesAndRecents> {
   await requireSession();
   return {
     pantryItems: await listPantryItems(),
     favoriteMeals: await listFavoriteMeals(),
-    recentMeals: deriveRecentMeals(await listAllEntries()),
+    recentMeals: deriveRecentMeals(await listRecentEntries()),
   };
 }
 
@@ -533,7 +531,7 @@ export async function relogRecentMeal(
   await requireSession();
   const resolved =
     typeof recent === "string"
-      ? deriveRecentMeals(await listAllEntries()).find((r) => r.key === recent)
+      ? deriveRecentMeals(await listRecentEntries()).find((r) => r.key === recent)
       : recent;
   if (!resolved) throw new Error("Recent meal not found.");
   const entries = await createEntriesSubmission(buildRelogEntriesFromRecent(resolved, localDate));
@@ -543,32 +541,7 @@ export async function relogRecentMeal(
 
 export async function getTrendsView(anchorDate: string): Promise<TrendsData> {
   await requireSession();
-  const [entries, snapshots, currentGoal, weightCheckIns, settings] = await Promise.all([
-    (async () => await listAllEntries())(),
-    (async () => await listSnapshots())(),
-    (async () => await currentTarget())(),
-    (async () => await listWeightCheckIns())(),
-    (async () => await getSettings())(),
-  ]);
-  return {
-    series7: buildCalorieSeries({
-      entries,
-      snapshots,
-      currentGoal,
-      anchorDate,
-      days: 7,
-    }),
-    series30: buildCalorieSeries({
-      entries,
-      snapshots,
-      currentGoal,
-      anchorDate,
-      days: 30,
-    }),
-    weightCheckIns,
-    weightTrend: buildWeightTrend(weightCheckIns),
-    autoRecalcTdee: settings.autoRecalcTdee,
-  };
+  return loadTrendsData({ localDate: anchorDate });
 }
 
 export async function logWeightCheckIn(input: {

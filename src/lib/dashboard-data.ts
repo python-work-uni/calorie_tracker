@@ -6,7 +6,7 @@
 // request sees fresh data (especially the process-local dev fallback store).
 
 import { resolveAiConfig } from "./ai/config.ts";
-import { localDateKey } from "./dates.ts";
+import { localDateKey, shiftLocalDate } from "./dates.ts";
 import { computeGamification, type GamificationSummary } from "./gamification.ts";
 import {
   createPersistenceBackend,
@@ -115,22 +115,57 @@ export async function loadDashboardData(
   const backend = input.backend ?? createPersistenceBackend({ env });
   const { localDate } = input;
   const todayLocalDate = resolveToday(input);
+  // Range-limited reads (P8-AC-1/P8-AC-4): only the anchor 30-day window for
+  // charts, plus the today weekly-dot window when the anchor differs from
+  // today. Never read full entry/snapshot history.
+  const rangeStart = shiftLocalDate(localDate, -29);
+  const coversTodayWindow =
+    shiftLocalDate(localDate, -29) <= shiftLocalDate(todayLocalDate, -6) &&
+    todayLocalDate <= localDate;
 
   // Independent reads run concurrently. Each backend operation is issued at
   // most once and its result is reused by day, AI config, trends and
   // gamification below (P7-AC-2).
-  const [settings, entries, allEntries, snapshots, weightCheckIns, resolvedTarget] =
-    await Promise.all([
-      backend.getSettings(),
-      backend.listEntries(localDate),
-      backend.listAllEntries(),
-      backend.listSnapshots(),
-      backend.listWeightCheckIns(),
-      backend.resolveStoredTarget(localDate),
-    ]);
+  const [
+    settings,
+    entries,
+    rangeEntries,
+    rangeSnapshots,
+    weightCheckIns,
+    currentTarget,
+    dailyTotals,
+  ] = await Promise.all([
+    backend.getSettings(),
+    backend.listEntries(localDate),
+    backend.listEntriesInRange(rangeStart, localDate),
+    backend.listSnapshotsInRange(rangeStart, localDate),
+    backend.listWeightCheckIns(),
+    backend.currentTarget(),
+    backend.listDailyLogTotals(),
+  ]);
+
+  // Gamification weekly dots need snapshots for [today-6, today]. When the
+  // anchor range already covers that window (e.g. anchor == today), reuse the
+  // single range read; otherwise issue one <=7-day window read (P8-AC-1).
+  let weeklySnapshots = rangeSnapshots;
+  if (!coversTodayWindow) {
+    weeklySnapshots = await backend.listSnapshotsInRange(
+      shiftLocalDate(todayLocalDate, -6),
+      todayLocalDate,
+    );
+  }
+  const gamificationSnapshots = coversTodayWindow
+    ? rangeSnapshots
+    : [...rangeSnapshots, ...weeklySnapshots];
 
   const currentGoal = currentGoalFromSettings(settings);
   const publicSettings = publicSettingsOf(settings);
+  // Frozen day snapshot comes from the bounded range read; fall back to the
+  // current target for a date with no stored snapshot (matches
+  // resolveStoredTarget without an extra unbounded/point snapshot query).
+  const resolvedTarget =
+    rangeSnapshots.find((snapshot) => snapshot.date === localDate) ??
+    ({ date: localDate, ...currentTarget } as const);
 
   const day: DayView = {
     date: localDate,
@@ -145,8 +180,8 @@ export async function loadDashboardData(
     settings: publicSettings,
     aiConfigSummary: resolveAiConfig(env, settings.aiSettings),
     gamification: computeGamification({
-      entries: allEntries,
-      snapshots,
+      dailyTotals,
+      snapshots: gamificationSnapshots,
       currentGoal,
       todayLocalDate,
     }),
@@ -154,15 +189,15 @@ export async function loadDashboardData(
 
   const trends: TrendsData = {
     series7: buildCalorieSeries({
-      entries: allEntries,
-      snapshots,
+      entries: rangeEntries,
+      snapshots: rangeSnapshots,
       currentGoal,
       anchorDate: localDate,
       days: 7,
     }),
     series30: buildCalorieSeries({
-      entries: allEntries,
-      snapshots,
+      entries: rangeEntries,
+      snapshots: rangeSnapshots,
       currentGoal,
       anchorDate: localDate,
       days: 30,
@@ -173,4 +208,41 @@ export async function loadDashboardData(
   };
 
   return { day, trends };
+}
+
+// Range-limited trends loader used by getTrendsView (P8-AC-1): reads only the
+// anchor 30-day entries/snapshot window, never full history.
+export async function loadTrendsData(
+  input: LoadDashboardDataInput,
+): Promise<TrendsData> {
+  const env = input.env ?? process.env;
+  const backend = input.backend ?? createPersistenceBackend({ env });
+  const { localDate } = input;
+  const rangeStart = shiftLocalDate(localDate, -29);
+  const [settings, rangeEntries, rangeSnapshots, weightCheckIns] = await Promise.all([
+    backend.getSettings(),
+    backend.listEntriesInRange(rangeStart, localDate),
+    backend.listSnapshotsInRange(rangeStart, localDate),
+    backend.listWeightCheckIns(),
+  ]);
+  const currentGoal = currentGoalFromSettings(settings);
+  return {
+    series7: buildCalorieSeries({
+      entries: rangeEntries,
+      snapshots: rangeSnapshots,
+      currentGoal,
+      anchorDate: localDate,
+      days: 7,
+    }),
+    series30: buildCalorieSeries({
+      entries: rangeEntries,
+      snapshots: rangeSnapshots,
+      currentGoal,
+      anchorDate: localDate,
+      days: 30,
+    }),
+    weightCheckIns,
+    weightTrend: buildWeightTrend(weightCheckIns),
+    autoRecalcTdee: settings.autoRecalcTdee,
+  };
 }

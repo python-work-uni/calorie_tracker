@@ -38,7 +38,7 @@ export type {
   SessionRecord,
   WeightCheckIn,
 } from "./persistence.ts";
-export { resolvePersistenceConfig } from "./persistence.ts";
+export { RECENT_ENTRIES_CAP, resolvePersistenceConfig } from "./persistence.ts";
 
 export function newId(): string {
   return generateId();
@@ -50,6 +50,25 @@ function backend() {
 
 export async function listEntries(localDate: string): Promise<FoodEntry[]> {
   return backend().listEntries(localDate);
+}
+
+export async function listEntriesInRange(
+  startDate: string,
+  endDate: string,
+): Promise<FoodEntry[]> {
+  return backend().listEntriesInRange(startDate, endDate);
+}
+
+export async function listSnapshotsInRange(startDate: string, endDate: string) {
+  return backend().listSnapshotsInRange(startDate, endDate);
+}
+
+export async function listDailyLogTotals() {
+  return backend().listDailyLogTotals();
+}
+
+export async function listRecentEntries(limit?: number): Promise<FoodEntry[]> {
+  return backend().listRecentEntries(limit);
 }
 
 export async function createEntry(input: EntryInput): Promise<FoodEntry> {

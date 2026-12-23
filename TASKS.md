@@ -598,6 +598,39 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
   unchanged (prior verified full baseline 58/58 at `0ba7b74`).
 - `npm run lint` (0 errors), `npm run typecheck` PASS with the new spec/config.
 
+**Implementation evidence (2026-12-24, blocked by SPEC_DEFECT — see issue RYA-15):**
+
+- Implemented P8-T1–P8-T3 in `src/lib/persistence.ts`, `src/lib/store.ts`,
+  `src/lib/gamification.ts`, `src/lib/dashboard-data.ts`,
+  `src/app/actions.ts` and `src/app/Dashboard.tsx`: inclusive range entries/
+  snapshot queries (memory + PostgREST `local_date` gte/lte), lightweight
+  `listDailyLogTotals`, capped `listRecentEntries`/`RECENT_ENTRIES_CAP = 100`,
+  range-only `loadTrendsData`/`loadDashboardData` (<=7 backend ops), and
+  immediate synchronized loading skeleton + aria-busy + live "Loading"
+  announcement with a monotonic request-sequence stale-response guard.
+- `npm run lint` PASS (0 errors), `npm run typecheck` PASS, `npm run build`
+  PASS, `npm run audit:secrets` PASS (137 files, `.next/static` scanned),
+  `.next/static` secrets grep clean, `npm run test:perf` PASS (all U5 offline
+  budgets met), `npm run test:e2e` PASS (60/60, including both P8-AC-3
+  phase8 specs and all Phase 1–7 baselines).
+- `npm test`: 142/146 PASS; 4 failures are contradictions in the accepted
+  Phase 8 tests themselves (not rewritten):
+  1. `tests/phase8-helpers.mjs` `matches()` compares `expr.slice(5)` for
+     `gte.`/`lte.` (4-char prefix), truncating `lte.2027-06-30` to
+     `027-06-30`, so every range `lte` filter matches 0 rows; breaks the
+     PostgREST range test and 420-day scaling test.
+  2. `phase8-history-queries.test.mjs` P8-AC-2 gamification fixture expects
+     deep-equality with entries-based output (status `miss`: 2200 < surplus
+     target 2500) AND asserts status `hit`.
+  3. Same suite recent-meals fixture seeds memory via `createEntry` without
+     `grams` (null) while `history.entryObjects` carry `grams: 100`, so the
+     Phase 4 `deriveRecentMeals` key differs when comparing full vs bounded
+     recents.
+- With those three fixture/helper defects corrected in an external scratch
+  copy only (no repo/test edits), the 10 Phase 8 unit/structural tests pass
+  10/10 against the implementation above and the 420-day scaling fixture
+  confirms bounded operations/payloads and identical Phase 4 golden outputs.
+
 ## Phase 9 tasks (planned 2026-12-23)
 
 - [ ] **P9-T1 Daily-flow layout, collapsible panels and bottom-bar hierarchy**
