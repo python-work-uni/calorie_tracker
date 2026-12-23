@@ -591,6 +591,205 @@ location and Playwright/mocked-transport production-build approach;
 AC-row/checkbox format and exact backticked evidence paths; and the TASKS.md
 "Phase 5 validation results (P5-T6)" section format.
 
+### Phase 6 acceptance criteria (planned 2026-12-23 at `/plan`)
+
+Global AC-1 to AC-35 and Phase 5 criteria above remain unchanged. Phase 6
+(P6-T1 to P6-T4 in `TASKS.md`) covers immediate interface feedback and
+double-submit protection:
+
+1. **P6-AC-1 (Global control system; P6-T1):** `src/app/globals.css` defines
+   one reusable control system (primary, secondary, ghost, destructive and
+   segmented/selected classes) used by every interactive control in the
+   dashboard instead of mixed inline green buttons and browser-default
+   buttons/links. Controls share consistent sizing, radius and typography;
+   `:active`/pressed state visibly moves the control inward (transform
+   translateY >= 1px and scale < 1 or equivalent inset pressed shadow) with a
+   short transition; `:focus-visible` draws a visible focus ring;
+   `:disabled`/`[aria-busy="true"]` clearly dims and blocks interaction; and
+   `@media (prefers-reduced-motion: reduce)` removes transform/animation
+   transitions while preserving state cues.
+2. **P6-AC-2 (Touch targets; P6-T1):** At a 412x915 phone viewport, every
+   interactive control in the dashboard (buttons, links, checkboxes/labels,
+   inputs, selects, textareas, date navigation, entry actions, remove/close
+   controls) has an effective touch target of at least 44x44 CSS px or a
+   full-width label target of at least 44px height, with no horizontal page
+   overflow.
+3. **P6-AC-3 (Busy and no double-submit; P6-T2):** Estimate, Confirm & Save,
+   Add entry, Re-log (Favorites, Pantry and Recent), Correct/Retry
+   correction, Analyze photo, barcode lookup, voice transcription/save,
+   delete/undo and save actions expose explicit idle → busy → success/error
+   states. While busy a control is disabled, has `aria-busy="true"`, and
+   shows a visible busy label/spinner; rapid or repeated taps while a request
+   is in flight produce exactly one request and at most one saved entry
+   (tested with delayed routes for Estimate, Confirm, Add and Re-log).
+4. **P6-AC-4 (Validation and inline errors; P6-T2):** Estimate is disabled
+   when the meal description is empty/whitespace or while a request is
+   running. Manual Add, Edit and other forms keep their inputs, show inline
+   errors (`role="alert"`) for invalid/missing fields or server failures, and
+   never fail silently; no optimistic or saved state is lost on error.
+5. **P6-AC-5 (Bring results into view; P6-T3):** After an Estimate succeeds,
+   the Preview & Confirm panel is scrolled into view and receives focus (with
+   an accessible heading/status announcement) so it is visible at a
+   phone-sized viewport; opening Correct with AI likewise scrolls/focuses the
+   correction panel; Cancel/Retry behavior remains keyboard and touch usable.
+6. **P6-AC-6 (Feedback surfaces; P6-T3):** A polite `aria-live` status region
+   announces busy/success/error outcomes (for example adding, estimating,
+   saved); the Undo toast is positioned above the fixed bottom composer so it
+   never overlaps the composer and remains clickable during its timeout.
+7. **P6-AC-7 (Regression; P6-T4):** Existing Phase 1–5 behavior, auth, data
+   persistence contracts, unit tests, e2e suites, secrets audit and
+   production build remain green; no runtime dependency is added.
+
+### Phase 7 acceptance criteria (planned 2026-12-23 at `/plan`)
+
+1. **P7-AC-1 (Server-rendered first day; P7-T1/T2):** `src/app/page.tsx`
+   loads the authenticated initial dashboard data (day and trends/payload)
+   on the server and passes it to the dashboard, so the first HTML response
+   contains the calorie summary, targets and today's entries when present.
+   There is no initial `Loading…`/blank screen and no duplicate client
+   `getDay`/`getTrendsView` request on first mount for the initial date.
+2. **P7-AC-2 (Shared reads and parallel fetches; P7-T2):** A server data
+   layer resolves settings, target snapshots, entries and related data once
+   per request and reuses them across day, trends and gamification; repeated
+   identical store calls in one request are eliminated and independent reads
+   run concurrently. A counted fake persistence backend shows each required
+   source operation called at most once per dashboard/day request.
+3. **P7-AC-3 (Writes return updated data; P7-T2/T3):** Every dashboard
+   mutation used after logging, editing, scaling, deleting/undoing, re-logging,
+   confirming AI entries/corrections, goals, weight and settings returns the
+   updated day and trends snapshot (or combined dashboard payload) for the
+   affected date in the same response. The client no longer calls
+   `getDay`/`getTrendsView` after a write.
+4. **P7-AC-4 (One-request Add/Re-log/Confirm; P7-T3):** Adding a manual entry,
+   saving a multi-item submission, confirming AI entries, re-logging a
+   favorite/pantry/recent meal, editing and deleting each complete with one
+   client mutation request and no follow-up reload requests; the new/updated
+   data is visible from that response. Network traces assert one request for
+   Add entry end-to-end.
+5. **P7-AC-5 (Batch inserts and snapshot reuse; P7-T2):** Multi-item
+   submissions insert their entries in one batch (or equivalent bounded
+   batch operation) and resolve/materialise the day's target snapshot once
+   per submission/date rather than per item; partial failure still leaves no
+   orphan entries/group (existing cleanup semantics preserved). Counted store
+   operations are independent of item count for snapshot checks.
+6. **P7-AC-6 (Optimistic add and re-log; P7-T3):** Adding and re-logging show
+   the new row immediately with a pending/busy indicator before the server
+   answers; on success the canonical row replaces it, on failure the pending
+   row is rolled back and the error/input is preserved. Double-tap protection
+   still allows at most one save, and amounts/totals update optimistically then
+   reconcile.
+7. **P7-AC-7 (Per-date client cache; P7-T3):** Day views are cached in client
+   memory by date and reused when navigating back to a visited date, then
+   kept consistent by every write response; switching dates does not trigger
+   a full dashboard re-fetch for already-cached data.
+8. **P7-AC-8 (Regression and validation; P7-T4):** `npm run gate`,
+   `npm run test:e2e`, `npm run audit:secrets` and `npm run test:perf` pass;
+   existing persistence/PostgREST semantics remain intact, with no live/cloud
+   claims recorded as passed.
+
+### Phase 8 acceptance criteria (planned 2026-12-23 at `/plan`)
+
+1. **P8-AC-1 (Range-limited history queries; P8-T1):** The store/persistence
+   layer exposes a date-range entries query (and range-targeted snapshot
+   read) implemented for both in-memory and PostgREST backends; trends/charts
+   for a 7/30-day view read only the required anchor-date range (30 days for
+   series30, subset for series7) and never call `listAllEntries` or load
+   full history for chart calculation. PostgREST filters by `local_date`
+   range; tests with older out-of-range entries prove they are excluded from
+   the query payload and chart output remains identical for in-range data.
+2. **P8-AC-2 (Lightweight streak and bounded recents; P8-T1):** Gamification/
+   streak calculation uses a lightweight logged-dates list (date keys only,
+   or a database aggregate) instead of full entry objects and preserves
+   streak/target-hit semantics. Recent meals are derived from a bounded
+   recent-entries query (most recent active entries needed for the displayed
+   recents, capped at a documented constant such as 100 entries) rather than
+   full history. Tests with 365+ days of history prove payload/operation
+   bounds and unchanged streak/recent outputs for recent data.
+3. **P8-AC-3 (Safe date navigation; P8-T2):** Changing dates shows an
+   immediate loading state/skeleton and keeps the displayed date label and
+   entries in sync (no new date label over the old day's entries while
+   loading); rapid Prev/Next/Today taps cancel/ignore stale responses using a
+   request sequence or AbortController so only the latest selected date's
+   data can render. Delayed out-of-order responses never overwrite the newer
+   selection, and the loading state is announced accessibly.
+4. **P8-AC-4 (Bounded scaling; P8-T2/T3):** With a large seeded history
+   (400+ logged days), a dashboard load and a date change perform a bounded
+   number of backend operations and transfer range-bounded entry/snapshot
+   data; operation counts and payload sizes do not grow linearly with total
+   full entry history (apart from the lightweight logged-date list). Golden
+   Phase 4 chart/gamification fixtures stay identical.
+5. **P8-AC-5 (Regression and validation; P8-T3):** `npm run gate`,
+   `npm run test:e2e`, `npm run audit:secrets` and `npm run test:perf` pass;
+   existing APIs/backends remain compatible and no live/cloud results are
+   claimed as passed.
+
+### Phase 9 acceptance criteria (planned 2026-12-23 at `/plan`)
+
+1. **P9-AC-1 (Daily flow first; P9-T1):** In the rendered dashboard DOM at a
+   phone viewport, today's entries section appears directly after the calorie
+   hero/macros summary (before History & Trends, TDEE calculator, Settings and
+   manual/secondary panels), so the primary logging loop is visible first.
+   History & Trends, TDEE calculator and Settings are collapsed by default
+   (accessible disclosure controls with `aria-expanded`/state), reducing the
+   pre-entry page height; expanding them restores full existing functions.
+2. **P9-AC-2 (Bottom bar hierarchy; P9-T1):** The fixed bottom composer keeps
+   Manual as a secondary link, Estimate as the primary action, and
+   Photo/Barcode/Voice as consistent secondary controls in one non-wrapping
+   row at 360px and 412px widths with >=44px touch targets and no horizontal
+   overflow; Voice no longer wraps to its own line.
+3. **P9-AC-3 (Selected segmented controls; P9-T2):** The 7/30-day window
+   toggle and Label/Meal-photo mode use filled segmented controls/pills with
+   an obvious selected state (not only bold text), exposing
+   `aria-pressed`/radio semantics and keyboard operation; selected styling is
+   visible in light, dark and AMOLED themes.
+4. **P9-AC-4 (Added/deleted feedback; P9-T2):** A newly added/re-logged/
+   confirmed entry is briefly highlighted (or marked as new) and announced as
+   added; optimistic pending rows are distinguishable; highlight respects
+   reduced motion. The Undo toast sits above the fixed composer without
+   overlapping it at phone sizes and remains clickable.
+5. **P9-AC-5 (Accessibility sweep; P9-T2):** Interactive controls have
+   accessible names, visible `:focus-visible` rings, 44px effective touch
+   targets, and busy/error/status announcements; keyboard order covers the
+   main logging flow; no horizontal overflow at 360px/412px viewports.
+6. **P9-AC-6 (Regression and validation; P9-T1/T2):** Existing daily flows
+   (Preview & Confirm, correction, favorites, export, history, TDEE,
+   settings, undo) remain functional in collapsed/expanded layouts; `npm run
+   gate`, `npm run test:e2e`, `npm run audit:secrets` and `npm run test:perf`
+   pass.
+
+### Phase 10 acceptance criteria (planned 2026-12-23 at `/plan`)
+
+1. **P10-AC-1 (Lazy barcode bundle; P10-T1):** The barcode decoder library
+   (`barcode-detector`/zxing data) is dynamically imported only when the
+   Barcode panel is opened or barcode scanning/lookup is actually used; it is
+   absent from initial dashboard/first-load JavaScript chunks. A production
+   build measurement shows initial decoded client JS is reduced by at least
+   100 KB from the 576 KB baseline (target <= 476 KB decoded), with the actual
+   before/after number recorded in `TASKS.md`; barcode lookup/camera still
+   works.
+2. **P10-AC-2 (Composer isolation; P10-T2):** The meal composer (Meal
+   description, Force web search/Estimate and bottom-bar input controls) is
+   its own component owning its text/toggle state; typing in the composer
+   rerenders only the composer subtree, not the entries list, History &
+   Trends, TDEE calculator or Settings. A checked render-isolation test (or
+   equivalent structural + browser instrumented test) proves dashboard
+   sections do not rerender on each keystroke.
+3. **P10-AC-3 (Voice timer isolation; P10-T2):** The recording timer state and
+   interval live inside the voice recording panel/component; timer ticks
+   update only the timer display and do not rerender the dashboard/entries/
+   history/settings. The interval is still cleaned up on stop/unmount.
+4. **P10-AC-4 (Section splitting and memoization; P10-T3):** History & Trends,
+   TDEE calculator and Settings are split into smaller components and isolated
+   from unrelated form/composer/timer state (memoization or state placement)
+   so unrelated input changes do not rerender them; their behavior and data
+   outputs remain unchanged.
+5. **P10-AC-5 (Final evidence; P10-T4):** `npm run gate`, `npm run test:e2e`,
+   `npm run audit:secrets`, `npm run test:perf` and a production build pass;
+   `TASKS.md` records Phase 6–10 validation/perf measurements (including
+   initial JS size, barcode chunk lazy-loading, render isolation, server-render
+   and query-operation evidence) and any README/RELEASE_CHECKLIST updates;
+   no deferred live/device check is claimed as passed.
+
 ## In scope
 
 - Installable mobile-first PWA on the S26 Plus home screen; Firefox Android

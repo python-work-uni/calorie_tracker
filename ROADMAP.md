@@ -300,6 +300,218 @@ reviewed before merge/release sign-off.
 - Manual: on-device install/launch/logging checklist in all three
   browsers; independent `/verify` review before `/pr-ready`.
 
+## Phase 6: Action feedback and no double-submit
+
+Status: Planned 2026-12-23 (Board directed planning and delegation of all
+phases; detailed tasks P6-T1–P6-T4 in `TASKS.md`, criteria P6-AC-1..P6-AC-7 in
+`SPEC.md`).
+
+### Outcome
+
+Every action feels immediate and unmistakable: controls visibly press inward,
+show busy/disabled states, never double-submit, surface errors inline, and
+bring Preview & Confirm or Correct with AI into view.
+
+### Included work
+
+- One global control system in `globals.css` (primary/secondary/ghost/
+  destructive/segmented), pressed state, focus rings, disabled/busy states,
+  reduced-motion handling and >=44px touch targets.
+- Busy/disabled state machines and double-tap protection for Estimate,
+  Confirm & Save, Add entry, Re-log, Correct/Retry, Analyze photo, barcode,
+  voice and save/delete actions; inline validation/errors; disable empty
+  Estimate.
+- Auto-scroll/focus to Preview & Confirm and Correct with AI, aria-live
+  status announcements, and Undo toast positioned above the fixed composer.
+- Existing Phase 1–5 behavior/tests stay green.
+
+### Dependencies and risks
+
+- Runs independently of the data-flow rewrite so it can land first.
+- Touching many Dashboard controls in one pass risks regressions; validation
+  must re-run all existing e2e/unit suites.
+
+### Exit criteria
+
+- P6-AC-1..P6-AC-7 pass; every listed async action has visible idle/busy/
+  error/success feedback and cannot double-submit; Preview & Confirm and
+  Correct with AI scroll/focus into view; `npm run gate`, `npm run test:e2e`,
+  `npm run audit:secrets`, `npm run test:perf` pass.
+
+### Validation
+
+- Automated unit/static and Playwright e2e tests for pressed/busy/disabled
+  states, double-click single-submit, inline errors, scroll/focus targets and
+  toast placement; full `npm run gate` + e2e + secrets audit + perf.
+- Manual: phone viewport spot-check of press/busy/feedback states.
+
+## Phase 7: Server-rendered dashboard and single-request writes
+
+Status: Planned 2026-12-23 (tasks P7-T1–P7-T4 in `TASKS.md`, criteria
+P7-AC-1..P7-AC-8 in `SPEC.md`). Depends on Phase 6 Verify PASS.
+
+### Outcome
+
+The first screen arrives fully rendered instead of `Loading…`, and each
+logging/editing action is one request that returns the updated day/trends
+instead of save + two reloads; new rows appear optimistically.
+
+### Included work
+
+- `src/app/page.tsx` server-loads the authenticated initial day/trends data
+  and passes it to the dashboard; no initial client fetch or Loading screen.
+- Shared server data layer resolving settings, snapshots, current goal and
+  entries once and reusing them; parallel independent reads.
+- Mutating Server Actions return updated day/trends snapshot(s) in the same
+  response; client removes post-write reloads.
+- Batch multi-item inserts and once-per-date snapshot resolution; preserve
+  partial-failure cleanup.
+- Optimistic add/re-log with pending row, rollback on error, per-date client
+  cache updated from write responses.
+
+### Dependencies and risks
+
+- Builds on Phase 6's busy/optimistic guard rails and must preserve all
+  Phase 1–5 persistence/PostgREST contracts.
+- Server-rendered initial props must avoid leaking secrets and keep the
+  existing public settings shape.
+
+### Exit criteria
+
+- P7-AC-1..P7-AC-8 pass; first HTML response contains today's data; Add entry
+  completes in one client request; counted reads deduped and batched;
+  optimistic rollback works; full gate/e2e/secrets/perf pass.
+
+### Validation
+
+- Automated tests with counted fake persistence backend, HTML/server-render
+  assertions, request-count Playwright traces for add/confirm/re-log,
+  optimistic failure-rollback tests; `npm run gate`, `test:e2e`,
+  `audit:secrets`, `test:perf`.
+
+## Phase 8: Bounded history queries and safe date navigation
+
+Status: Planned 2026-12-23 (tasks P8-T1–P8-T3 in `TASKS.md`, criteria
+P8-AC-1..P8-AC-5 in `SPEC.md`). Depends on Phase 7 Verify PASS.
+
+### Outcome
+
+History/streak/trends work stays bounded as history grows, and changing dates
+always shows a loading state and the latest selected day's data, never stale
+or out-of-order results.
+
+### Included work
+
+- Date-range entries/snapshot queries in memory and PostgREST backends;
+  7/30-day chart series read only the required range.
+- Lightweight logged-dates/streak query and bounded recent-meals query; no
+  full-entry-history scans for charts, streak or recents.
+- Date navigation loading/skeleton state and request sequence/abort guard
+  preventing out-of-order overwrite.
+- Large-history (400+ logged days) scaling test and golden trend/streak
+  equivalence.
+
+### Dependencies and risks
+
+- Depends on Phase 7's shared server data layer and client cache.
+- PostgREST filter semantics (`local_date` gte/lte, soft-delete filters)
+  must match in-memory behavior; existing golden outputs must stay identical.
+
+### Exit criteria
+
+- P8-AC-1..P8-AC-5 pass; query/operation counts bounded with large history;
+  rapid date switching always settles on latest date; full gate/e2e/secrets/
+  perf pass.
+
+### Validation
+
+- Automated range-query unit/fake-PostgREST tests, 400+ day scaling test,
+  delayed out-of-order e2e date switching; full `npm run gate` + e2e +
+  `audit:secrets` + `test:perf`.
+
+## Phase 9: Daily flow layout and accessible controls
+
+Status: Planned 2026-12-23 (tasks P9-T1–P9-T2 in `TASKS.md`, criteria
+P9-AC-1..P9-AC-6 in `SPEC.md`). Depends on Phase 8 Verify PASS.
+
+### Outcome
+
+The daily logging flow is visible first on a phone, secondary panels are
+collapsed, the bottom bar reads as one clear hierarchy without wrapping, and
+selected/touch/focus states are obvious and accessible.
+
+### Included work
+
+- Move today's entries directly below the calorie summary; collapse History
+  & Trends, TDEE calculator and Settings by default with accessible
+  disclosure controls.
+- Bottom bar hierarchy: Manual secondary link, Estimate primary,
+  Photo/Barcode/Voice secondary, single non-wrapping row at 360/412px.
+- Filled segmented controls for 7/30-day window and Label/Meal-photo mode;
+  added-entry highlight; Undo toast above composer; 44px touch targets,
+  focus rings, labels and aria status sweep.
+
+### Dependencies and risks
+
+- Depends on Phases 6–8 behavior so loading/optimistic states are already in
+  place; collapsing sections must keep all actions reachable and tests green.
+- Layout changes can affect existing e2e selectors; update tests to verify
+  behavior, not brittle positions.
+
+### Exit criteria
+
+- P9-AC-1..P9-AC-6 pass; entries are first after summary; advanced sections
+  collapsed; no horizontal overflow/wrap at 360/412px; all controls meet
+  accessibility/touch criteria; full gate/e2e/secrets/perf pass.
+
+### Validation
+
+- Automated DOM-order/visibility/bounding-box/accessibility tests at phone
+  viewports and existing e2e regression suites; `npm run gate`, `test:e2e`,
+  `audit:secrets`, `test:perf`.
+
+## Phase 10: Render isolation and bundle reduction
+
+Status: Planned 2026-12-23 (tasks P10-T1–P10-T4 in `TASKS.md`, criteria
+P10-AC-1..P10-AC-5 in `SPEC.md`). Depends on Phase 9 Verify PASS.
+
+### Outcome
+
+The initial download no longer ships the barcode decoder, and typing or the
+voice timer no longer rerenders the whole dashboard; History & Trends, TDEE
+and Settings are isolated from unrelated state.
+
+### Included work
+
+- Dynamically import the barcode decoder only when Barcode opens/uses it;
+  measure initial decoded JS drop from 576 KB baseline.
+- Extract the composer into its own component with local text/toggle state.
+- Isolate voice recording timer state/interval inside the recording panel.
+- Split History & Trends, TDEE and Settings into smaller components and
+  memoize/isolate them from unrelated state changes.
+- Record before/after JS sizes, lazy chunk behavior, render-isolation and
+  validation evidence; update README/RELEASE_CHECKLIST notes if needed.
+
+### Dependencies and risks
+
+- Depends on Phase 9 final layout; dynamic barcode import must preserve
+  camera/lookup behavior in Firefox/Chrome/Brave.
+- Component splitting must preserve server-rendered initial props and
+  optimistic/write flows from Phases 7–8.
+
+### Exit criteria
+
+- P10-AC-1..P10-AC-5 pass; barcode decoder absent from initial chunks;
+  composer/timer isolation proven; advanced sections not rerendered by
+  unrelated state; gate/e2e/secrets/perf + production build pass with
+  measurements recorded.
+
+### Validation
+
+- Build manifest/chunk analysis, bundle size script, render-isolation tests,
+  full `npm run gate` + `test:e2e` + `audit:secrets` + `test:perf` and
+  production smoke.
+
 ## Unresolved decisions
 
 Recorded rather than guessed; each blocks only its named phase task(s).

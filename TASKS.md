@@ -2,20 +2,228 @@
 
 ## Current phase
 
-**Phase 5 — Release readiness** completed and verified `PASS` at commit
-`263fce2` (2026-12-22; report `.pipeline/verify-263fce2.md`); no active
-implementation phase — awaiting Board release review.
+**Phase 6–10 — Speed and UX feedback program (planned 2026-12-23):** the Board
+asked for every speed/UX improvement from the 2026-12-23 audit to be planned
+into phases and delegated to the specialist agents. Phase 6 is the first phase
+to execute; each phase runs Acceptance → Implement → Verify on the shared
+program branch with first-class blockers. No implementation has started yet.
 
-Phase 5 executes the Board-approved **offline/code-ready** scope (2026-12-22):
-everything that can be built and proven locally/offline is in scope below,
-while live cloud deployment, live SQL runs, live golden sets, and physical
-device checks are captured as a user-executed release checklist and are
-never recorded as passed.
+**Phase 5 — Release readiness** was completed and verified `PASS` at commit
+`263fce2` (2026-12-22; report `.pipeline/verify-263fce2.md`); its live/device
+residuals remain in `RELEASE_CHECKLIST.md` and are never recorded as passed.
 
-Completed Phases 1–4 (including Phase 2–4 reference contracts and deferred
+Completed Phases 1–5 (including Phase 2–4 reference contracts and deferred
 manual/Phase 5 residuals) are recorded below and under `## Completed`. Tasks
 are marked complete during `/implement`, only after their cited acceptance
 criteria and required validation pass.
+
+## Program decisions and assumptions (2026-12-23)
+
+1. **Scope:** implement every recommendation from the 2026-12-23 performance
+   and UX audit: global pressed/busy/selected/focus controls, double-submit
+   protection, inline validation, auto-scroll/focus to Preview & Confirm and
+   Correct, aria-live feedback, server-rendered initial dashboard,
+   single-request writes returning updated day/trends, deduped/parallel reads,
+   batched inserts, optimistic add/re-log, per-date client cache, range-limited
+   history/streak/recent queries, safe date navigation, daily-flow layout,
+   collapsible advanced sections, bottom-bar hierarchy, selected segmented
+   controls, 44px touch targets, lazy barcode decoder, composer/voice-timer
+   isolation and section splitting. Hosting-platform latency is out of scope.
+2. **Shared program branch/worktree:** `factory/perf-ux-polish` in
+   `/home/user/src/calorie_tracker_pwa-factory-perf-ux`, cut from `main`
+   `0afa7ee` with the plan commit on top; `node_modules` installed and baseline
+   126/126 unit tests (main at `0afa7ee`) are green. All five phases run
+   sequentially on this branch/worktree (one branch, no per-phase worktree
+   churn); a phase's Acceptance task starts only after the previous phase's
+   Verify task is `done` with PASS. Never work in the main worktree or older
+   phase worktrees.
+3. **Phase boundaries:** Phase 6 is independent UI feedback; Phase 7 is the
+   server-render/single-request-write data flow; Phase 8 is bounded history/
+   date-navigation scaling; Phase 9 is layout/accessibility polish; Phase 10 is
+   render isolation/bundle reduction. Five phases = the autonomous batch cap of
+   5; no extra phase is implied beyond P6–P10.
+4. **Chosen UX behaviors:** today's entries appear immediately after the
+   calorie hero/macros; History & Trends, TDEE calculator and Settings are
+   collapsed by default with accessible disclosure controls; the bottom bar is
+   one non-wrapping row (Manual secondary link, Estimate primary,
+   Photo/Barcode/Voice secondary); 7/30-day and Label/Meal-photo controls use
+   filled segmented pills; optimistic add/re-log rolls back on failure and
+   keeps input/error; all touch targets >=44px effective; reduced motion
+   disables transform/animation transitions.
+5. **Chosen measurable budgets:** initial route decoded JS reduced by at least
+   100 KB from the measured 576 KB baseline (target <=476 KB) and barcode
+   decoder absent from initial chunks; large-history tests use 400+ logged
+   days to prove bounded queries; counted fake-backend tests assert one
+   settings/snapshot read per request and one client mutation request for Add/
+   Confirm/Re-log; no new runtime dependencies and no new SQL migrations
+   (range filters use existing columns).
+6. **Execution chain per phase:** Acceptance Engineer writes failing P6/P7/P8/
+   P9/P10-AC tests and commits red tests on `factory/perf-ux-polish`;
+   Implementer turns them green, runs the full gate and commits locally;
+   Independent Verifier grades the exact HEAD read-only and writes
+   `.pipeline/verify-<short-sha>.md`. Loop cap: 3 verify ⇄ fix rounds per phase.
+   STOP and escalate to the Board via ask/confirm if round 3 still fails or any
+   specialist reports `FACTORY_STATUS: SPEC_DEFECT`, `NEEDS_DECISION`, or
+   `UNVERIFIABLE`.
+7. **Release gate:** never `git push`, open a PR, `git merge` or deploy without
+   explicit Board approval in Paperclip. Live/cloud checks and physical S26
+   Plus checks remain user-executed and are never recorded as passed here.
+
+## Phase 6 tasks (planned 2026-12-23)
+
+- [ ] **P6-T1 Global control system and touch targets** (P6-AC-1, P6-AC-2):
+  add reusable primary/secondary/ghost/destructive/segmented classes in
+  `src/app/globals.css` with pressed inward transform (translateY/scale or
+  inset shadow), `:focus-visible` ring, `:disabled`/`[aria-busy]` styling,
+  short transitions and reduced-motion override; replace mixed inline green
+  and browser-default controls across `Dashboard.tsx` (header, date nav,
+  entries, panels, forms, bottom bar) with the shared classes; ensure every
+  interactive control/label has >=44px effective touch target at 412x915 and
+  no horizontal overflow.
+- [ ] **P6-T2 Busy states, double-submit protection and inline validation**
+  (P6-AC-3, P6-AC-4): introduce explicit idle/busy/error state handling for
+  Estimate, Confirm & Save, Add entry, Re-log (favorites/pantry/recent),
+  Correct/Retry, Analyze photo, barcode lookup, voice save and save/delete
+  actions; disable controls and set `aria-busy` while in flight, show spinner
+  or busy label; guard handlers with in-flight refs/disabled so double taps
+  make one request/one entry; disable empty Estimate; show inline `role=alert`
+  errors for manual Add/Edit/server failures while preserving inputs.
+- [ ] **P6-T3 Results in view, aria-live status and Undo toast placement**
+  (P6-AC-5, P6-AC-6): after Estimate success scroll and focus the Preview &
+  Confirm panel; when Correct with AI opens scroll/focus its panel; add a
+  polite `aria-live` status announcer for busy/success/error outcomes; place
+  the Undo toast above the fixed bottom composer (with dynamic composer
+  height/safe area) so it never overlaps and stays clickable.
+- [ ] **P6-T4 Regression, accessibility checks and validation evidence**
+  (P6-AC-7): add focused tests for pressed/busy/disabled/focus states,
+  double-tap single-submit, inline errors, scroll/focus targets and toast
+  placement; run `npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
+  `npm run test:perf`; record evidence in TASKS.md; fix regressions without
+  weakening existing acceptance tests.
+
+## Phase 7 tasks (planned 2026-12-23)
+
+- [ ] **P7-T1 Server-render the initial dashboard** (P7-AC-1): load the
+  authenticated initial day + trends snapshot in `src/app/page.tsx` (server)
+  using the shared loader and pass it as initial props to `Dashboard`;
+  remove the initial `Loading…` empty screen and the client mount
+  `getDay`/`getTrendsView` duplicate fetch; keep theme/auth behavior and
+  hydration correct.
+- [ ] **P7-T2 Shared server data layer, parallel/deduped reads, batching and
+  write responses** (P7-AC-2, P7-AC-3, P7-AC-5): add a server data layer that
+  loads settings, snapshots, current goal, entries and gamification inputs
+  once per request (parallel independent reads) and reuses them; make every
+  dashboard mutation (add manual, add multi, confirm AI, confirm correction,
+  edit, scale, delete, undo, re-log favorite/pantry/recent, goals/override,
+  weight log/delete, favorites/pantry saves, settings/theme/food defaults/AI/
+  auto-recalc) return the updated day/trends snapshot(s) in the same
+  response; batch multi-item group+entries inserts and resolve/materialise
+  the target snapshot once per date while preserving partial-failure cleanup.
+- [ ] **P7-T3 Client single-request writes, optimistic rows and per-date cache**
+  (P7-AC-4, P7-AC-6, P7-AC-7): replace post-write `refresh()` reloads with the
+  mutation responses; Add/Confirm/Re-log complete with one client request;
+  show optimistic pending rows for add/re-log immediately, reconcile on
+  success, roll back and preserve input/error on failure; cache day views by
+  date in client memory, display cached dates immediately and keep the cache
+  updated from write responses; maintain double-submit protection.
+- [ ] **P7-T4 Regression and validation evidence** (P7-AC-8): counted-backend
+  tests for deduped/parallel reads, batched inserts and bounded writes;
+  server-render/HTML assertions; Playwright request-count and optimistic
+  rollback tests; run `npm run gate`, `npm run test:e2e`,
+  `npm run audit:secrets`, `npm run test:perf`; confirm Phase 1–5 e2e/unit
+  suites and PostgREST contracts stay green; record evidence in TASKS.md.
+
+## Phase 8 tasks (planned 2026-12-23)
+
+- [ ] **P8-T1 Range-limited queries, lightweight streak and bounded recents**
+  (P8-AC-1, P8-AC-2): add date-range entries/snapshot methods to the
+  persistence backend (memory + PostgREST `local_date` gte/lte) and route
+  7/30-day trends through the anchor range only; add lightweight logged-dates
+  query or aggregate for streak/gamification instead of full FoodEntry
+  objects; bound recent meals to the newest active entries needed for the
+  displayed recents (documented cap, e.g. 100) instead of all history;
+  preserve exact outputs for existing golden fixtures.
+- [ ] **P8-T2 Safe date navigation and stale-response guard** (P8-AC-3): add
+  immediate loading/skeleton state and keep date label/data in sync while
+  loading; use a request sequence or AbortController so rapid Prev/Next/Today
+  can only render the latest selection; announce loading accessibly; wire
+  client trends/day loads to the new range-limited APIs and cached dates.
+- [ ] **P8-T3 Large-history scaling and validation evidence** (P8-AC-4,
+  P8-AC-5): add a 400+ logged-day test fixture proving bounded backend
+  operation counts and range-bounded payloads for dashboard load/date change,
+  plus delayed out-of-order date-switch e2e; verify Phase 4 chart/streak
+  golden outputs unchanged; run full `npm run gate`, `npm run test:e2e`,
+  `npm run audit:secrets`, `npm run test:perf`; record measurements/evidence
+  in TASKS.md.
+
+## Phase 9 tasks (planned 2026-12-23)
+
+- [ ] **P9-T1 Daily-flow layout, collapsible panels and bottom-bar hierarchy**
+  (P9-AC-1, P9-AC-2): place today's entries section directly after the
+  calorie hero/macros; make History & Trends, TDEE calculator and Settings
+  collapsed-by-default accessible disclosures (`aria-expanded`, keyboard
+  operation) while keeping all functions reachable; restyle bottom bar as one
+  non-wrapping row at 360/412px (Manual secondary link, Estimate primary,
+  Photo/Barcode/Voice secondary, >=44px targets, no overflow); ensure page
+  padding accounts for composer height.
+- [ ] **P9-T2 Selected controls, added-entry feedback, toast and accessibility
+  sweep** (P9-AC-3, P9-AC-4, P9-AC-5, P9-AC-6): replace 7/30-day and
+  Label/Meal-photo toggles with filled segmented pills exposing selected
+  state/aria-pressed or radio semantics and keyboard support; add brief
+  added/re-logged/confirmed entry highlight + "added" announcement, visible
+  optimistic pending marker, reduced-motion handling; keep Undo toast above
+  composer without overlap; sweep all controls for accessible names,
+  focus-visible rings, 44px targets, keyboard order, aria-live/errors/busy
+  and no horizontal overflow at 360/412px; run full validation and record
+  evidence in TASKS.md.
+
+## Phase 10 tasks (planned 2026-12-23)
+
+- [ ] **P10-T1 Lazy-load barcode decoder** (P10-AC-1): dynamically import the
+  barcode decoder/barcode-detector code only when the Barcode panel opens or
+  scanning/lookup starts; ensure initial route/build chunks exclude
+  barcode-detector/zxing signatures; measure production initial decoded JS
+  against the 576 KB baseline (target <=476 KB, >=100 KB reduction) and record
+  before/after numbers; preserve camera/lookup behavior.
+- [ ] **P10-T2 Composer and voice-timer render isolation** (P10-AC-2,
+  P10-AC-3): extract the meal composer/input/Estimate/bottom-bar controls into
+  its own component owning `mealText`/force-web-search state so typing does
+  not rerender entries/history/TDEE/settings; move voice recording timer state
+  and interval into an isolated recording panel component so 4Hz ticks only
+  update the timer; keep cleanup on stop/unmount; add render-isolation test or
+  equivalent structural/browser proof.
+- [ ] **P10-T3 Split and memoize advanced sections** (P10-AC-4): split
+  History & Trends, TDEE calculator and Settings into smaller components and
+  isolate/memoize them so unrelated composer/timer/form state changes do not
+  rerender them; preserve all behavior/props/contracts and existing e2e
+  interactions.
+- [ ] **P10-T4 Final measurements, docs and validation evidence**
+  (P10-AC-5): add bundle-size/lazy-chunk and render-isolation checks; run
+  `npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
+  `npm run test:perf` and production build/smoke; record all Phase 6–10
+  measurements/evidence in TASKS.md and update README/RELEASE_CHECKLIST notes
+  where behavior/commands changed; keep deferred live/device items deferred.
+
+## Phase 6–10 validation commands
+
+```bash
+npm ci
+npm run gate              # lint + typecheck + unit/acceptance tests + production build (offline, zero live keys)
+npm run test:e2e          # Playwright e2e suite (Phases 1–10 mocked-provider suites)
+npm run audit:secrets     # repo + .next/static/ secrets audit
+npm run test:perf         # existing Phase 5 performance budgets; new phase tests cover added perf/UX contracts
+! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY|APP_PASSCODE_HASH" .next/static/
+```
+
+## Phase 6–10 rollback
+
+- **Application:** revert the program commits on `factory/perf-ux-polish` or
+  promote the previous Vercel deployment. No SQL migrations or persistent
+  schema changes are planned; all client caches/pending rows are in-memory
+  and disappear on reload. Dynamic barcode imports and component splits are
+  reversible with the code revert.
+- **Release:** no push, PR, merge or deploy until the Board approves the
+  program's final verified HEAD.
 
 ## Approved Phase 5 decisions (2026-12-22)
 
