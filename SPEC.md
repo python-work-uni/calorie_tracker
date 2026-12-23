@@ -1063,6 +1063,80 @@ acceptance contract (2026-12-24)"):
    and query-operation evidence) and any README/RELEASE_CHECKLIST updates;
    no deferred live/device check is claimed as passed.
 
+### Phase 10 acceptance criteria (refined 2026-12-24)
+
+1. **P10-AC-1 (Lazy barcode decoder bundle; P10-T1):** No static import path
+   from `src/app/page.tsx`/`src/app/layout.tsx` (or Dashboard) may reach
+   `src/lib/barcode/decoder.ts`, `barcode-detector`, or `zxing`; the decoder
+   must be reached through a dynamic `import()` triggered by the Barcode UI
+   (panel open or scan/decode). Initial dashboard/first-load script responses
+   and route chunks must contain no `barcode-detector`/`zxing`/`BarcodeDetector`
+   signatures, and a separate non-initial lazy chunk must contain the decoder.
+   Measurement contract: production `next build`, then
+   `.next/diagnostics/route-bundle-stats.json` route `/`
+   `firstLoadUncompressedJsBytes` (decoded JS bytes, KiB = bytes/1024) must be
+   `<= 476 KiB` (`487,424` bytes) and at least `100 KiB` below the `576 KiB`
+   (`589,824` bytes) baseline; the actual before/after numbers must be
+   recorded in `TASKS.md` as `Initial decoded client JS (before): 576 KB` and
+   `Initial decoded client JS (after): <measured> KB`. Existing barcode manual
+   lookup, upload decode, and camera preview/reset behavior remain working.
+2. **P10-AC-2 (Composer isolation; P10-T2):** `src/app/MealComposer.tsx`
+   exports a component named `MealComposer` that owns the `mealText` and
+   `forceWebSearch` `useState` hooks and renders the fixed `.composer` bar
+   (Meal description textarea, Force web search checkbox, Manual link, and
+   Estimate/Photo/Barcode/Voice buttons). `Dashboard.tsx` must not contain the
+   composer's text/toggle state or inline composer markup; it imports/renders
+   `MealComposer`. Browser CDP function-coverage instrumentation proves that
+   typing in Meal description (multiple keystrokes) and toggling Force web
+   search executes `MealComposer` while `Dashboard`, entries (`EntryRow`),
+   `ManualEntryForm`, `HistoryTrendsSection`, `TdeeCalculator` and
+   `SettingsPanel` execute zero times; control state/values still update.
+3. **P10-AC-3 (Voice timer isolation; P10-T2):** `src/app/VoiceRecordingPanel.tsx`
+   exports a component named `VoiceRecordingPanel` that owns the recording
+   elapsed-timer state and its `setInterval`/`clearInterval` (~4Hz) timer,
+   renders the existing `Voice recording` section (`Recording… Ns / 60s`,
+   `Stop recording`, retry/error states), and clears the interval on stop and
+   unmount via a `useEffect` cleanup returning `clearInterval(...)`.
+   `Dashboard.tsx` must contain no `setInterval`, elapsed-timer state, or
+   voice timer ref. CDP coverage during timer ticks proves
+   `VoiceRecordingPanel` executes while `Dashboard`, entries, ManualEntryForm,
+   History & Trends, TDEE and Settings execute zero times; the display
+   advances; after Stop recording the timer interval is cleared (tracked
+   `setInterval`/`clearInterval` IDs return to baseline) and the timer text
+   disappears.
+4. **P10-AC-4 (Section splitting and memoization; P10-T3):** History & Trends,
+   TDEE calculator and Settings are extracted from `Dashboard.tsx` into
+   dedicated modules `src/app/HistoryTrendsSection.tsx`,
+   `src/app/TdeeCalculator.tsx`, and `src/app/SettingsPanel.tsx` exporting
+   memoized components named `HistoryTrendsSection`, `TdeeCalculator`, and
+   `SettingsPanel` (React `memo`/`React.memo`, function names preserved), each
+   retaining its existing panel id (`history-trends-panel`, `tdee-panel`,
+   `settings-panel`) and all current controls/data behavior. Dashboard imports
+   and renders them without their inline markup/definitions. While all three
+   are expanded, editing Preview & Confirm form fields must execute zero times
+   in `HistoryTrendsSection`, `TdeeCalculator`, and `SettingsPanel` (stable
+   props/state placement/memoization), and existing Phase 1–9 flows for
+   7/30-day charts/export/weight/TDEE goals/override/Settings remain green
+   without weakened assertions.
+5. **P10-AC-5 (Final evidence, docs and validation; P10-T4):** Phase 10
+   checks live in `tests/phase10-bundle.test.mjs`,
+   `tests/phase10-render-isolation.test.mjs`,
+   `tests/phase10-evidence.test.mjs`, and `e2e/phase10.spec.ts` (Playwright
+   project `phase10`, port `3110`, `NEXT_DIST_DIR=.next-e2e/phase10`, tsconfig
+   paths). `TASKS.md` adds a line-anchored implementation-validation heading
+   (`Phase 10 implementation validation`) recording `P10-AC-1..P10-AC-5`,
+   before/after JS measurements, lazy barcode chunk absence/presence, render
+   isolation for composer/voice timer/split sections, Phase 6–10 evidence
+   (gate, e2e, secrets, perf, production build/smoke, server-render and
+   bounded query-operation evidence), all validation command results, and
+   README/RELEASE_CHECKLIST updates. `README.md` gains a `## Phase 10` section
+   covering lazy barcode decoder and render isolation; `RELEASE_CHECKLIST.md`
+   references the Phase 10 test files. Runtime dependencies stay exactly
+   `barcode-detector`, `next`, `react`, `react-dom`; migrations stay
+   `0001`–`0004`; scripts stay wired. Deferred manual/live/device checks
+   `P10-MV-1..P10-MV-4` are listed in `TASKS.md` under `Phase 10 manual
+   validation` and are never recorded as passed.
+
 ## In scope
 
 - Installable mobile-first PWA on the S26 Plus home screen; Firefox Android

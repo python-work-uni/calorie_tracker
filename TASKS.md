@@ -910,6 +910,201 @@ the only advisory item.
   measurements/evidence in TASKS.md and update README/RELEASE_CHECKLIST notes
   where behavior/commands changed; keep deferred live/device items deferred.
 
+### Phase 10 acceptance contract (2026-12-24)
+
+Contracts adopted at `/acceptance` (amend with SPEC.md together if
+`/implement` or `/verify` disagrees):
+
+1. **Lazy barcode decoder + measurement (P10-AC-1/P10-T1):**
+   - No static import graph reachable from `src/app/page.tsx` or
+     `src/app/layout.tsx` may include `src/lib/barcode/decoder.ts` or the
+     `barcode-detector` package. The decoder must be reached via dynamic
+     `import()` from the Barcode UI path (on panel open or scan/decode).
+     `src/lib/barcode/decoder.ts` keeps its `barcode-detector` ponyfill import
+     and never uses native `BarcodeDetector` (Phase 3 contract).
+   - Measurement method: production `next build`; read
+     `.next/diagnostics/route-bundle-stats.json` route `/`
+     `firstLoadUncompressedJsBytes` (decoded client JS bytes; KB = bytes/1024).
+     Baseline is `576 KB` (`589,824` bytes; at the Phase 9 HEAD `f91ecce` the
+     build measured `583.6 KB` / `597,630` bytes), target is `<= 476 KB`
+     (`487,424` bytes) and at least `100 KB` below baseline.
+   - No file listed in `firstLoadChunkPaths` for `/` may contain
+     `barcode-detector`, `zxing` (case-insensitive) or `BarcodeDetector`; at
+     least one non-initial chunk under `.next/static/chunks` must contain that
+     signature (proving a lazy chunk). The bundle test rebuilds `.next` when
+     sources are newer than `.next/BUILD_ID` and then asserts these values.
+   - E2E (dev server) verifies initial dashboard/first-load script responses
+     and loaded script resources contain no decoder signature; opening the
+     Barcode panel and/or uploading a barcode image loads a new script
+     containing zxing/BarcodeDetector (dynamic import); manual lookup with a
+     mocked `/api/barcode/lookup` hit, image upload fallback, and camera
+     start/stop preview continue to work.
+2. **MealComposer module + state ownership (P10-AC-2/P10-T2):** Create
+   `src/app/MealComposer.tsx` exporting a component function named
+   `MealComposer`; it owns `const [mealText, setMealText] = useState(...)` and
+   `const [forceWebSearch, setForceWebSearch] = useState(...)`, renders the
+   fixed `.composer` bar markup (`.composer-actions`, `Meal description`
+   textarea, `Force web search` checkbox, `Manual` link, `Estimate`, `Photo`,
+   `Barcode`, `Voice` buttons) and receives callbacks/props for estimate,
+   photo/barcode/voice panel toggling as needed. Keep the existing control
+   names, composer height/Undo toast tracking and Phase 2/6/9 behaviors.
+   `Dashboard.tsx` imports/renders `<MealComposer ... />` and must not
+   reference `mealText`/`forceWebSearch` state or inline `.composer` markup.
+   Browser CDP `Profiler` coverage (dev server) on typing multiple characters
+   into `Meal description` plus toggling `Force web search` must show
+   `MealComposer` executed > 0 and exact function names `Dashboard`,
+   `EntryRow`, `ManualEntryForm`, `HistoryTrendsSection`, `TdeeCalculator`,
+   `SettingsPanel` executed 0 times (keep those component function names in
+   dev builds, including through `memo(...)` wrappers).
+3. **VoiceRecordingPanel module + timer ownership (P10-AC-3/P10-T2):**
+   Create `src/app/VoiceRecordingPanel.tsx` exporting a component function
+   named `VoiceRecordingPanel`. It owns the elapsed-timer `useState` and the
+   ~4Hz `setInterval`/`clearInterval` timer, renders the `Voice recording`
+   section (`aria-label="Voice recording"`, `Recording… Ns / 60s`, `Stop
+   recording`, retry/error states) and clears the interval on stop and unmount
+   through a `useEffect` cleanup that calls `clearInterval(...)`. Recording
+   state/handlers may live in the panel and/or Dashboard as needed, but
+   `Dashboard.tsx` must contain no `setInterval`, no elapsed state
+   (`voiceElapsed`) and no voice timer ref. E2E stubs `MediaRecorder`/
+   `getUserMedia`, tracks active interval IDs via wrapped
+   `setInterval`/`clearInterval`, and uses CDP coverage during timer ticks:
+   `VoiceRecordingPanel` > 0; `Dashboard`, `EntryRow`, `ManualEntryForm`,
+   `HistoryTrendsSection`, `TdeeCalculator`, `SettingsPanel` all 0; elapsed
+   text advances to >=1s; after `Stop recording` (with mocked 502
+   `/api/ai/transcribe` failure retaining retry UI) timer text is gone and
+   active interval count returns to <= baseline.
+4. **Split/memoized advanced sections (P10-AC-4/P10-T3):** Extract
+   History & Trends, TDEE calculator and Settings out of `Dashboard.tsx` into
+   `src/app/HistoryTrendsSection.tsx` (`function HistoryTrendsSection`),
+   `src/app/TdeeCalculator.tsx` (`function TdeeCalculator`), and
+   `src/app/SettingsPanel.tsx` (`function SettingsPanel`), each exported and
+   wrapped with React `memo`/`memo(...)`, retaining its existing panel id
+   (`history-trends-panel`, `tdee-panel`, `settings-panel`) and existing
+   headings/controls/state. Dashboard imports/renders them without their old
+   component definitions/panel markup. Keep prop callbacks stable
+   (`useCallback`/`useMemo`) or colocate state so memoization is effective.
+   E2E expands all three then edits `Preview & Confirm` fields (mocked
+   estimate); CDP coverage must show `HistoryTrendsSection`, `TdeeCalculator`,
+   `SettingsPanel` each executed 0 times while preview values update. Existing
+   Phase 1–9 e2e behavior (7/30-day charts, export, weight log/trend, TDEE
+   calculate/goal/override, Settings save, disclosure interactions) remains
+   green without weakened assertions.
+5. **Final measurements, docs and checks (P10-AC-5/P10-T4):**
+   - Unit tests: `tests/phase10-bundle.test.mjs`,
+     `tests/phase10-render-isolation.test.mjs`,
+     `tests/phase10-evidence.test.mjs`. E2E: `e2e/phase10.spec.ts` under the
+     new `phase10` Playwright project (dev server port `3110`,
+     `NEXT_DIST_DIR=.next-e2e/phase10`; tsconfig `.next-e2e/phase10` and
+     `.next-e2e/phase10/dev` type paths added). Existing prior-phase test
+     files stay present and green; no old assertions weakened.
+   - Implementer records evidence in `TASKS.md` under a new line-start
+     heading `### Phase 10 implementation validation` (after the manual
+     validation section) containing: `P10-AC-1`..`P10-AC-5`; exact lines
+     `Initial decoded client JS (before): 576 KB` and
+     `Initial decoded client JS (after): <measured number> KB` (<= 476);
+     lazy barcode chunk evidence mentioning `barcode`/`zxing` or
+     `BarcodeDetector` absent from initial chunks and present in a lazy chunk;
+     render-isolation evidence mentioning composer, voice timer, `History &
+     Trends`, `TDEE`, `Settings` and test coverage counts; Phase 6, Phase 7,
+     Phase 8, Phase 9 and Phase 10 evidence (server-render and bounded/
+     query-operation highlights from Phases 7–8, `npm run gate`,
+     `npm run test:e2e`, `npm run audit:secrets`, `npm run test:perf`,
+     production build/smoke results); and README/RELEASE_CHECKLIST updates.
+     State clearly that deferred manual/live/device checks remain deferred and
+     are not recorded as passed.
+   - Update `README.md` with a `## Phase 10 ...` section describing lazy
+     barcode decoder loading and render-isolation/memoized sections. Update
+     `RELEASE_CHECKLIST.md` to reference `tests/phase10-bundle.test.mjs`,
+     `tests/phase10-render-isolation.test.mjs`,
+     `tests/phase10-evidence.test.mjs`, and `e2e/phase10.spec.ts` in Phase 10
+     evidence. Runtime dependencies stay exactly `barcode-detector`, `next`,
+     `react`, `react-dom`; migrations stay `0001`–`0004`; scripts
+     `gate`/`test:e2e`/`audit:secrets`/`test:perf`/`test` stay wired.
+
+### Phase 10 manual validation (deferred, user-executed; never recorded as passed in this run)
+
+- **P10-MV-1:** On a physical Samsung Galaxy S26 Plus (and 360/412px in
+  Firefox Android primary, Chrome Android, Brave Android), open the Barcode
+  panel and confirm the initial dashboard remains responsive, then confirm
+  camera barcode scanning and image-upload fallback still decode after the
+  lazy decoder chunk loads.
+- **P10-MV-2:** In light, dark and AMOLED true-black themes, confirm the fixed
+  bottom composer still renders/lays out correctly after extraction and that
+  typing/toggling causes no visible flicker or scroll jumps in entries,
+  History & Trends, TDEE calculator or Settings.
+- **P10-MV-3:** With a physical microphone, record for >10s and confirm the
+  `Recording… Ns / 60s` timer advances smoothly, stops cleanly on Stop and
+  unmount/navigation, and transcription/retry behavior is unchanged.
+- **P10-MV-4:** Live/cloud Supabase + Vercel deployment smoke and any
+  real-provider/device checks remain user-executed and deferred; never
+  recorded as passed here.
+
+**Red-by-design acceptance tests (Phase 10, at HEAD `f91ecce`):**
+
+- Criterion-to-test mapping:
+  - P10-AC-1: `tests/phase10-bundle.test.mjs` (static import graph +
+    production bundle/signature/lazy-chunk measurement);
+    `e2e/phase10.spec.ts` `P10-AC-1/P10-T1` (first-load script scan, lazy
+    script on open/decode, lookup) and `P10-AC-1 regression` (camera
+    preview start/stop + upload fallback).
+  - P10-AC-2: `tests/phase10-render-isolation.test.mjs` MealComposer
+    ownership/structure; `e2e/phase10.spec.ts` `P10-AC-2/P10-T2` (CDP
+    function-coverage isolation on typing/toggle).
+  - P10-AC-3: `tests/phase10-render-isolation.test.mjs` VoiceRecordingPanel
+    ownership/cleanup; `e2e/phase10.spec.ts` `P10-AC-3/P10-T2` (CDP
+    isolation on 4Hz ticks + interval clear on Stop recording).
+  - P10-AC-4: `tests/phase10-render-isolation.test.mjs` dedicated memoized
+    section modules; `e2e/phase10.spec.ts` `P10-AC-4/P10-T3` (Preview &
+    Confirm edit causes zero HistoryTrendsSection/TdeeCalculator/SettingsPanel
+    executions with all three expanded); existing Phase 1–9 e2e regression
+    suite covers behavior preservation.
+  - P10-AC-5: `tests/phase10-evidence.test.mjs` (dependency/migration/script
+    guard, TASKS.md implementation evidence, README/RELEASE_CHECKLIST notes,
+    deferred manual checks).
+- `node --test` for the three new Phase 10 files: 8 tests, **1 pass / 7
+  fail**, all failures on expected assertions (no load/setup errors):
+  - bundle static graph: `src/lib/barcode/decoder.ts` is statically reachable
+    from the dashboard entry graph at HEAD (`Dashboard.tsx` imports it
+    directly);
+  - bundle measurement: production `/` route reports `597,630` bytes =
+    **583.6 KB** decoded initial JS (`> 476 KB` target) and the initial route
+    chunk contains zxing/BarcodeDetector signatures;
+  - render isolation composer: expected `src/app/MealComposer.tsx` module
+    missing (state/markup still in `Dashboard.tsx`);
+  - render isolation voice: expected `src/app/VoiceRecordingPanel.tsx`
+    missing (`setInterval`/`voiceElapsed` still in `Dashboard.tsx`);
+  - render isolation sections: expected `HistoryTrendsSection.tsx` /
+    `TdeeCalculator.tsx` / `SettingsPanel.tsx` modules missing;
+  - evidence docs: `TASKS.md` implementation-validation heading absent and
+    `README.md`/`RELEASE_CHECKLIST.md` Phase 10 notes absent.
+- Full `npm test` at HEAD `f91ecce` + Phase 10 tests: 156 tests, **149 pass
+  / 7 fail** — all 148 pre-existing Phase 1–9 unit/structural tests remain
+  green, only the 7 new red Phase 10 assertions fail.
+- `npx playwright test --project=phase10`: **1 pass / 4 fail**:
+  - P10-AC-1 lazy: fails on expected assertion — initial dashboard JS chunks
+    (`src_*.js` + `node_modules_*.js`) already contain zxing/BarcodeDetector
+    code (initialHits non-empty instead of `[]`);
+  - P10-AC-2: fails because `MealComposer` coverage count is 0 and Dashboard
+    rerenders on composer typing/toggle;
+  - P10-AC-3: fails because `VoiceRecordingPanel` coverage count is 0 and
+    Dashboard rerenders on timer ticks;
+  - P10-AC-4: fails because `HistoryTrendsSection` rerenders (4 executions)
+    when Preview & Confirm fields are edited with all sections expanded;
+  - P10-AC-1 camera regression passes at HEAD (camera start/stop + manual/
+    upload fallback preserved).
+- Full `npm run test:e2e` at HEAD `f91ecce` + Phase 10 spec/config: **70
+  passed / 4 failed** — all 69 pre-existing Phase 1–9 e2e tests stay green
+  (plus the 1 Phase 10 regression test); only the 4 new red Phase 10 tests
+  fail as listed above.
+- `npm run lint` 0 errors, `npm run typecheck` PASS with the new Phase 10
+  tests/config; `npm run audit:secrets` PASS (139 files scanned;
+  `.next/static` OK). `npm run gate` is expected red at `/acceptance` only
+  because the new Phase 10 tests are intentionally failing; `npm run
+  test:perf` is not rerun at acceptance (no production code changed; PASS
+  recorded at `f91ecce`).
+- Deferred manual validations (`P10-MV-1`..`P10-MV-4`) remain user-executed
+  and are not recorded as passed.
+
 ## Phase 6–10 validation commands
 
 ```bash
