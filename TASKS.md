@@ -71,7 +71,7 @@ criteria and required validation pass.
 
 ## Phase 6 tasks (planned 2026-12-23)
 
-- [ ] **P6-T1 Global control system and touch targets** (P6-AC-1, P6-AC-2):
+- [x] **P6-T1 Global control system and touch targets** (P6-AC-1, P6-AC-2):
   add reusable primary/secondary/ghost/destructive/segmented classes in
   `src/app/globals.css` with pressed inward transform (translateY/scale or
   inset shadow), `:focus-visible` ring, `:disabled`/`[aria-busy]` styling,
@@ -80,7 +80,7 @@ criteria and required validation pass.
   entries, panels, forms, bottom bar) with the shared classes; ensure every
   interactive control/label has >=44px effective touch target at 412x915 and
   no horizontal overflow.
-- [ ] **P6-T2 Busy states, double-submit protection and inline validation**
+- [x] **P6-T2 Busy states, double-submit protection and inline validation**
   (P6-AC-3, P6-AC-4): introduce explicit idle/busy/error state handling for
   Estimate, Confirm & Save, Add entry, Re-log (favorites/pantry/recent),
   Correct/Retry, Analyze photo, barcode lookup, voice save and save/delete
@@ -88,13 +88,13 @@ criteria and required validation pass.
   or busy label; guard handlers with in-flight refs/disabled so double taps
   make one request/one entry; disable empty Estimate; show inline `role=alert`
   errors for manual Add/Edit/server failures while preserving inputs.
-- [ ] **P6-T3 Results in view, aria-live status and Undo toast placement**
+- [x] **P6-T3 Results in view, aria-live status and Undo toast placement**
   (P6-AC-5, P6-AC-6): after Estimate success scroll and focus the Preview &
   Confirm panel; when Correct with AI opens scroll/focus its panel; add a
   polite `aria-live` status announcer for busy/success/error outcomes; place
   the Undo toast above the fixed bottom composer (with dynamic composer
   height/safe area) so it never overlaps and stays clickable.
-- [ ] **P6-T4 Regression, accessibility checks and validation evidence**
+- [x] **P6-T4 Regression, accessibility checks and validation evidence**
   (P6-AC-7): add focused tests for pressed/busy/disabled/focus states,
   double-tap single-submit, inline errors, scroll/focus targets and toast
   placement; run `npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
@@ -1878,3 +1878,14 @@ standalone` + icons 200).
   deferred to U1 provisioning / Phase 5.
 - [x] **T11 Phase 1 acceptance evidence**: full gate + e2e + curl smoke
   recorded on committed tree; all deferred residual checks tracked above.
+
+### Phase 6 verification evidence (2026-12-24, Factory Lead)
+
+Independent Verifier graded HEAD `338d5f5` read-only: **PASS** (0 blocking,
+0 material-gap; 4 non-blocking advisory findings) — report
+`.pipeline/verify-338d5f5.md`. Independently proved `npm run gate` (130/130
+unit), `npm run test:e2e` (49/49 across phase1–phase6), `npm run
+audit:secrets`, `npm run test:perf`, and a clean secrets grep of
+`.next/static/`. P6-AC-1..P6-AC-7 PASS; P6-T1–P6-T4 marked complete from that
+verified evidence. Manual physical-device/live-cloud checks remain
+user-executed and are not recorded as passed.

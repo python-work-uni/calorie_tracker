@@ -300,11 +300,15 @@ reviewed before merge/release sign-off.
 - Manual: on-device install/launch/logging checklist in all three
   browsers; independent `/verify` review before `/pr-ready`.
 
-## Phase 6: Action feedback and no double-submit
+## Phase 6: Action feedback and no double-submit [DONE]
 
-Status: Planned 2026-12-23 (Board directed planning and delegation of all
-phases; detailed tasks P6-T1–P6-T4 in `TASKS.md`, criteria P6-AC-1..P6-AC-7 in
-`SPEC.md`).
+Status: **Completed** — verified `PASS` at commit `338d5f5` (2026-12-24;
+verification report: `.pipeline/verify-338d5f5.md`; 0 open findings).
+Verified P6-AC-1..P6-AC-7 across the refined Phase 6 criteria; P6-T1–P6-T4
+implemented and marked complete in `TASKS.md` from that verified evidence.
+Four non-blocking advisories are recorded in the verification report. Manual
+physical-device/live-cloud checks remain user-executed and are not recorded
+as passed.
 
 ### Outcome
 
