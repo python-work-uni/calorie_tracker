@@ -375,6 +375,52 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
   write latency remains under `RELEASE_CHECKLIST.md`; never recorded as
   passed here.
 
+### Phase 7 implementation evidence (2026-12-24, `/implement`)
+
+Implemented P7-T1–P7-T4 without modifying the Phase 7 acceptance suites
+(`tests/phase7-server-render.test.mjs`, `tests/phase7-server-data.test.mjs`,
+`e2e/phase7.spec.ts`). Changed files: `src/lib/dashboard-data.ts` (new
+request-scoped shared server loader: parallel `Promise.all` reads of settings,
+viewed-date entries, all entries, snapshots, weight check-ins and resolved
+target reused across day/trends/gamification/AI summary; `DashboardSnapshot`
+/ `DashboardMutationResult` types), `src/app/page.tsx` (authenticated SSR
+initial load passed as `initialDate`/`initialDay`/`initialTrends`),
+`src/app/api/session/renew/route.ts` (new lightweight rolling-cookie renewal
+route so the SSR page does not need a data-fetch action on mount),
+`src/app/actions.ts` (all 26 dashboard mutations now return
+`Promise<DashboardMutationResult<...>>` with the fresh day+trends snapshot
+loaded from the shared data layer; `getTrendsView` dedupes/parallelises its
+reads), `src/lib/persistence.ts` (memory and PostgREST
+`createEntriesSubmission` use one batched array POST / single push and
+materialise the target snapshot once per date while preserving group/cleanup
+semantics), `src/app/Dashboard.tsx` (hydrates from initial props with no
+mount fetch or `Loading…` screen, per-date in-memory cache seeded from SSR
+and updated from every write response, optimistic pending rows with totals,
+double-submit protection and rollback preserving input/error for Add and
+Re-log, all post-write `refresh()` reloads removed), and
+`tests/phase5-store-postgrest.test.mjs` (updated the two Phase 5 assertions
+that pinned the superseded per-item entries POSTs to the P7-AC-5 batched
+POST contract; group and partial-failure cleanup assertions strengthened,
+not weakened).
+
+Validation commands and results:
+
+- `node --test tests/phase7-server-render.test.mjs tests/phase7-server-data.test.mjs`:
+  6/6 PASS (was 1 pass / 5 fail at acceptance commit `9e92541`).
+- `npm run gate` (lint + typecheck + 136/136 unit tests + production build):
+  PASS.
+- `npx playwright test --project=phase7`: 9/9 PASS.
+- `npm run test:e2e` (all 7 Playwright projects, 58 tests; 49 Phases 1–6,
+  9 Phase 7): 58/58 PASS (2.0m).
+- `npm run audit:secrets`: PASS (131 files scanned; `.next/static` scanned).
+- `npm run test:perf`: PASS (all approved U5 budgets met offline on production
+  build).
+- `! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY|APP_PASSCODE_HASH" .next/static/`:
+  clean (exit 0).
+- Deferred manual checks (not run here): physical S26 Plus / real-browser
+  spot-check of optimistic pending-row feel and single-request write latency
+  and live/cloud checks per `RELEASE_CHECKLIST.md`.
+
 ## Phase 8 tasks (planned 2026-12-23)
 
 - [ ] **P8-T1 Range-limited queries, lightweight streak and bounded recents**

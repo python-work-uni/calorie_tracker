@@ -37,6 +37,7 @@ import {
   type ConfirmedAiItem,
   type DayView,
 } from "./actions";
+import type { DashboardSnapshot } from "@/lib/dashboard-data";
 import { calorieColour } from "@/lib/colour";
 import { localDateKey, shiftLocalDate } from "@/lib/dates";
 import { preparePhotoBatch, type PreparedPhoto } from "@/lib/media/image-compress";
@@ -142,6 +143,20 @@ interface RetainedAudio {
   mimeType: string;
   sizeBytes: number;
   durationSeconds: number;
+}
+
+interface OptimisticDraft {
+  name: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  busyLabel?: string;
+}
+
+interface PendingEntry extends OptimisticDraft {
+  tempId: string;
+  localDate: string;
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -255,10 +270,32 @@ function searchBadgeText(searchStatus: string): string {
   return searchStatus;
 }
 
-export default function Dashboard() {
-  const [date, setDate] = useState<string>(() => todayKey());
-  const [day, setDay] = useState<DayView | null>(null);
+export default function Dashboard({
+  initialDate,
+  initialDay,
+  initialTrends,
+}: {
+  initialDate?: string;
+  initialDay?: DayView | null;
+  initialTrends?: TrendsData | null;
+}) {
+  const [date, setDate] = useState<string>(() => initialDate ?? initialDay?.date ?? todayKey());
+  const [day, setDay] = useState<DayView | null>(() => initialDay ?? null);
+  // Hide a previous date's rows while the newly selected uncached date loads.
+  const visibleDay = day && day.date === date ? day : null;
   const [error, setError] = useState<string | null>(null);
+  const [pendingEntries, setPendingEntries] = useState<PendingEntry[]>([]);
+  const pendingSeqRef = useRef(0);
+  const didInitRef = useRef(false);
+  const dateRef = useRef(date);
+  const cacheRef = useRef<Map<string, DashboardSnapshot> | null>(null);
+  if (!cacheRef.current) {
+    const seed = new Map<string, DashboardSnapshot>();
+    if (initialDay && initialTrends) {
+      seed.set(initialDay.date, { day: initialDay, trends: initialTrends });
+    }
+    cacheRef.current = seed;
+  }
   const [undoId, setUndoId] = useState<string | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
   const undoBusyRef = useRef(false);
@@ -281,7 +318,7 @@ export default function Dashboard() {
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [favoritesData, setFavoritesData] = useState<FavoritesData | null>(null);
   const [favoritesError, setFavoritesError] = useState<string | null>(null);
-  const [trends, setTrends] = useState<TrendsData | null>(null);
+  const [trends, setTrends] = useState<TrendsData | null>(() => initialTrends ?? null);
   const [trendsError, setTrendsError] = useState<string | null>(null);
 
   // Phase 2 AI text logging / correction state (P2-T6, P2-T7).
@@ -339,16 +376,64 @@ export default function Dashboard() {
   const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const voiceStartedAtRef = useRef<number>(0);
 
-  const load = useCallback(async (d: string) => {
-    try {
-      const deviceToday = todayKey();
-      const [dayView, trendsView] = await Promise.all([getDay(d, deviceToday), getTrendsView(d)]);
-      setDay(dayView);
-      setTrends(trendsView);
+  // Store a write/load snapshot in the per-date client cache and, when it is
+  // the date currently on screen, update the visible day + trends (P7-AC-7).
+  const snapshotVersionRef = useRef<Map<string, number>>(new Map());
+  const applySnapshot = useCallback((snapshot: DashboardSnapshot) => {
+    if (!snapshot?.day?.date) return;
+    const targetDate = snapshot.day.date;
+    snapshotVersionRef.current.set(
+      targetDate,
+      (snapshotVersionRef.current.get(targetDate) ?? 0) + 1,
+    );
+    const cache = cacheRef.current;
+    const previous =
+      cache?.get(targetDate) ?? (cache && cache.size > 0 ? [...cache.values()][0] : undefined);
+    if (cache) {
+      // A write response with changed settings/goals (e.g. auto-recalculated
+      // TDEE) can change other dates' targets; drop those cached views so the
+      // next visit loads fresh data instead of showing a stale target.
+      if (
+        previous &&
+        JSON.stringify(previous.day.settings) !== JSON.stringify(snapshot.day.settings)
+      ) {
+        for (const key of [...cache.keys()]) {
+          if (key !== targetDate) cache.delete(key);
+        }
+      }
+      cache.set(targetDate, snapshot);
+    }
+    if (dateRef.current === targetDate) {
+      setDay(snapshot.day);
+      setTrends(snapshot.trends);
       setTrendsError(null);
       setError(null);
+    }
+  }, []);
+
+  const load = useCallback(async (d: string) => {
+    const startVersion = snapshotVersionRef.current.get(d) ?? 0;
+    try {
+      const deviceToday = todayKey();
+      // Legacy-compatible pair; the shared server loader dedupes the reads
+      // inside each request, and results are cached per date on the client.
+      const [dayView, trendsView] = await Promise.all([getDay(d, deviceToday), getTrendsView(d)]);
+      // If a write landed for this date while the read was in flight, keep the
+      // newer write snapshot instead of overwriting it with the stale read.
+      if ((snapshotVersionRef.current.get(d) ?? 0) !== startVersion) return;
+      const snapshot: DashboardSnapshot = { day: dayView, trends: trendsView };
+      cacheRef.current?.set(d, snapshot);
+      if (dateRef.current === d) {
+        setDay(dayView);
+        setTrends(trendsView);
+        setTrendsError(null);
+        setError(null);
+        applyThemeSetting(dayView.settings.theme);
+      }
     } catch {
-      setError("Could not load this day. Your entries were not changed — please reload.");
+      if (dateRef.current === d) {
+        setError("Could not load this day. Your entries were not changed — please reload.");
+      }
     }
   }, []);
 
@@ -361,48 +446,63 @@ export default function Dashboard() {
     }
   }, []);
 
-  // Update the viewed day from a write response so single-request writes
-  // (Add/Confirm/Re-log) do not trigger extra server-action reads (P6-AC-3).
-  const applyEntriesLocally = useCallback(
-    (entries: DayView["entries"], mode: "append" | "replace" = "append") => {
-      setDay((prev) => {
-        if (!prev) return prev;
-        const nextEntries =
-          mode === "replace"
-            ? prev.entries.map((e) => entries.find((n) => n.id === e.id) ?? e)
-            : [...prev.entries, ...entries];
-        const active = nextEntries.filter((e) => !e.deletedAt);
-        const hasEntries = active.length > 0;
-        const totalKcal = active.reduce((sum, e) => sum + e.kcal, 0);
-        const targetKcal = prev.target.kcal;
-        const targetKind = prev.target.kind;
-        const status: "hit" | "miss" | "empty" = !hasEntries
-          ? "empty"
-          : targetKind === "surplus"
-            ? totalKcal >= targetKcal
-              ? "hit"
-              : "miss"
-            : totalKcal <= targetKcal
-              ? "hit"
-              : "miss";
-        const weeklyDots = prev.gamification.weeklyDots.map((dot) =>
-          dot.date === prev.date ? { ...dot, hasEntries, totalKcal, status } : dot,
-        );
-        const currentStreak =
-          prev.gamification.currentStreak === 0 && hasEntries && prev.date === todayKey()
-            ? 1
-            : prev.gamification.currentStreak;
-        return {
-          ...prev,
-          entries: nextEntries,
-          gamification: { ...prev.gamification, currentStreak, weeklyDots },
-        };
-      });
+  const beginOptimistic = useCallback((localDate: string, drafts: OptimisticDraft[]): string[] => {
+    const ids = drafts.map(() => {
+      pendingSeqRef.current += 1;
+      return `pending-${pendingSeqRef.current}`;
+    });
+    const rows: PendingEntry[] = drafts.map((draft, index) => ({
+      ...draft,
+      tempId: ids[index],
+      localDate,
+    }));
+    setPendingEntries((prev) => [...prev, ...rows]);
+    return ids;
+  }, []);
+
+  const rollbackOptimistic = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    const remove = new Set(ids);
+    setPendingEntries((prev) => prev.filter((entry) => !remove.has(entry.tempId)));
+  }, []);
+
+  const commitOptimistic = useCallback(
+    (ids: string[], snapshot: DashboardSnapshot) => {
+      if (ids.length > 0) {
+        const remove = new Set(ids);
+        setPendingEntries((prev) => prev.filter((entry) => !remove.has(entry.tempId)));
+      }
+      applySnapshot(snapshot);
     },
-    [],
+    [applySnapshot],
   );
 
   useEffect(() => {
+    if (initialDay && initialTrends) {
+      // Server Action responses re-deliver fresh prop objects; only run the
+      // one-time initial hydration work on mount.
+      if (didInitRef.current) return;
+      didInitRef.current = true;
+      // Server-rendered initial dashboard: seed theme and renew the rolling
+      // cookie via a lightweight route handler (no duplicate data fetch).
+      applyThemeSetting(initialDay.settings.theme);
+      void fetch("/api/session/renew", {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => undefined);
+      // The server rendered its own local date. If the device's timezone is
+      // already on another calendar day (AC-24), switch to device-local today
+      // and load just that day once.
+      const clientToday = todayKey();
+      if (clientToday !== initialDay.date) {
+        void Promise.resolve().then(() => {
+          dateRef.current = clientToday;
+          setDate(clientToday);
+          return load(clientToday);
+        });
+      }
+      return;
+    }
     let cancelled = false;
     const initialToday = todayKey();
     getDay(initialToday, initialToday)
@@ -413,7 +513,10 @@ export default function Dashboard() {
           applyThemeSetting(d.settings.theme);
           void getTrendsView(initialToday)
             .then((view) => {
-              if (!cancelled) setTrends(view);
+              if (!cancelled) {
+                setTrends(view);
+                cacheRef.current?.set(initialToday, { day: d, trends: view });
+              }
             })
             .catch(() => {
               if (!cancelled) setTrendsError("Could not load History & Trends right now.");
@@ -428,7 +531,7 @@ export default function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialDay, initialTrends, load]);
 
   useEffect(() => {
     return () => {
@@ -521,9 +624,14 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [barcodeCameraActive]);
 
+  const pendingForDate = useMemo(
+    () => pendingEntries.filter((entry) => entry.localDate === date),
+    [pendingEntries, date],
+  );
+
   const totals = useMemo(() => {
-    const entries = day?.entries ?? [];
-    return entries.reduce(
+    const entries = visibleDay?.entries ?? [];
+    return [...entries, ...pendingForDate].reduce(
       (acc, e) => ({
         kcal: acc.kcal + e.kcal,
         proteinG: acc.proteinG + e.proteinG,
@@ -532,11 +640,21 @@ export default function Dashboard() {
       }),
       { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 }
     );
-  }, [day]);
+  }, [visibleDay, pendingForDate]);
 
-  async function refresh() {
-    if (date) await load(date);
-    if (favoritesOpen) await loadFavorites();
+  function navigateToDate(d: string) {
+    dateRef.current = d;
+    setDate(d);
+    const cached = cacheRef.current?.get(d);
+    if (cached) {
+      setDay(cached.day);
+      setTrends(cached.trends);
+      setTrendsError(null);
+      setError(null);
+      applyThemeSetting(cached.day.settings.theme);
+      return;
+    }
+    void load(d);
   }
 
   async function toggleFavorites() {
@@ -547,18 +665,19 @@ export default function Dashboard() {
 
   async function onDelete(id: string) {
     announce("Deleting entry…");
+    let result;
     try {
-      await deleteEntry(id);
+      result = await deleteEntry(id, todayKey());
     } catch {
       setError("Could not delete that entry. Nothing was changed — please try again.");
       announce("Could not delete entry. Please try again.");
       return;
     }
+    applySnapshot(result);
     setUndoId(id);
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoId(null), 10000);
     announce("Entry removed. Undo is available.");
-    await refresh();
   }
 
   async function onUndo(id: string) {
@@ -566,11 +685,12 @@ export default function Dashboard() {
     undoBusyRef.current = true;
     setUndoBusy(true);
     announce("Undoing delete…");
+    const snapshotDate = date;
     try {
-      await undoDeleteEntry(id);
+      const result = await undoDeleteEntry(id, snapshotDate, todayKey());
+      applySnapshot(result);
       setUndoId(null);
       announce("Delete undone. Entry restored.");
-      await refresh();
     } catch {
       setError("Could not undo that delete. Please try again.");
       announce("Could not undo delete. Please try again.");
@@ -960,17 +1080,22 @@ export default function Dashboard() {
     setBarcodePantryMsg(null);
     announce("Saving product to Favorites/Pantry…");
     try {
-      await savePantryItemAction({
-        name: product.name,
-        brand: product.brand ?? null,
-        barcode: product.barcode ?? barcodeResult.barcode,
-        kcalPer100g: product.kcalPer100g,
-        proteinPer100g: product.proteinPer100g,
-        carbsPer100g: product.carbsPer100g,
-        fatPer100g: product.fatPer100g,
-        defaultServingGrams: product.defaultServingGrams,
-        assumptionNote: product.assumptionNote ?? null,
-      });
+      const result = await savePantryItemAction(
+        {
+          name: product.name,
+          brand: product.brand ?? null,
+          barcode: product.barcode ?? barcodeResult.barcode,
+          kcalPer100g: product.kcalPer100g,
+          proteinPer100g: product.proteinPer100g,
+          carbsPer100g: product.carbsPer100g,
+          fatPer100g: product.fatPer100g,
+          defaultServingGrams: product.defaultServingGrams,
+          assumptionNote: product.assumptionNote ?? null,
+        },
+        date,
+        todayKey(),
+      );
+      applySnapshot(result);
       setBarcodePantryMsg("Saved to Favorites/Pantry.");
       announce("Product saved.");
       if (favoritesOpen || favoritesData !== null) {
@@ -1157,22 +1282,22 @@ export default function Dashboard() {
     announce("Saving confirmed entry…");
     try {
       if (preview.mode === "estimate" || preview.mode === "photo" || preview.mode === "barcode") {
-        const saved = await confirmAiEntries(date, items);
+        const result = await confirmAiEntries(date, items, todayKey());
         setPreview(null);
         setMealText("");
         setCorrectionText("");
         setCorrectingEntry(null);
-        applyEntriesLocally(saved);
+        applySnapshot(result);
         announce("Saved. Entry added to your day.");
         return;
       }
       if (preview.originalEntryId) {
-        const updated = await confirmEntryCorrection(preview.originalEntryId, items[0]);
+        const result = await confirmEntryCorrection(preview.originalEntryId, items[0], todayKey());
         setPreview(null);
         setMealText("");
         setCorrectionText("");
         setCorrectingEntry(null);
-        if (updated) applyEntriesLocally([updated], "replace");
+        applySnapshot(result);
         announce("Saved. Entry updated.");
         return;
       }
@@ -1190,7 +1315,8 @@ export default function Dashboard() {
     return <main style={{ padding: 16 }}>{error ?? "Loading…"}</main>;
   }
 
-  const target = day.target;
+  const viewDay: DayView = visibleDay ?? { ...day, entries: [] };
+  const target = viewDay.target;
   const percent = target.kcal > 0 ? (totals.kcal / target.kcal) * 100 : 0;
   const colour = calorieColour(percent, target.kind);
   const overKcal = totals.kcal - target.kcal;
@@ -1202,7 +1328,7 @@ export default function Dashboard() {
     | { type: "single"; entry: DayView["entries"][number] }
     | { type: "group"; groupId: string; entries: DayView["entries"] }
   > = [];
-  for (const e of day.entries) {
+  for (const e of viewDay.entries) {
     if (e.groupId) {
       const last = rows[rows.length - 1];
       if (last?.type === "group" && last.groupId === e.groupId) last.entries.push(e);
@@ -1239,18 +1365,18 @@ export default function Dashboard() {
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => { const d = shiftLocalDate(date, -1); setDate(d); void load(d); }}
+          onClick={() => navigateToDate(shiftLocalDate(dateRef.current, -1))}
         >← Prev</button>
         <strong suppressHydrationWarning>{date}</strong>
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => { const d = shiftLocalDate(date, 1); setDate(d); void load(d); }}
+          onClick={() => navigateToDate(shiftLocalDate(dateRef.current, 1))}
         >Next →</button>
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => { const t = todayKey(); setDate(t); void load(t); }}
+          onClick={() => navigateToDate(todayKey())}
         >Today</button>
       </nav>
 
@@ -1347,8 +1473,25 @@ export default function Dashboard() {
           data={favoritesData}
           error={favoritesError}
           date={date}
-          onChanged={refresh}
-          onRelog={(entries) => applyEntriesLocally(entries)}
+          onSnapshot={applySnapshot}
+          onBeginOptimistic={(drafts) => beginOptimistic(date, drafts)}
+          onCommitOptimistic={commitOptimistic}
+          onRollbackOptimistic={rollbackOptimistic}
+          onPantryRemoved={(id) =>
+            setFavoritesData((prev) =>
+              prev ? { ...prev, pantryItems: prev.pantryItems.filter((item) => item.id !== id) } : prev,
+            )
+          }
+          onFavoriteRemoved={(id) =>
+            setFavoritesData((prev) =>
+              prev ? { ...prev, favoriteMeals: prev.favoriteMeals.filter((fav) => fav.id !== id) } : prev,
+            )
+          }
+          onFavoriteSaved={(favorite) =>
+            setFavoritesData((prev) =>
+              prev ? { ...prev, favoriteMeals: [favorite, ...prev.favoriteMeals] } : prev,
+            )
+          }
         />
       ) : null}
 
@@ -1704,17 +1847,22 @@ export default function Dashboard() {
               }
               return value;
             };
-            await savePantryItemAction({
-              name: candidate.name,
-              brand: candidate.brand ?? null,
-              barcode: candidate.barcode ?? null,
-              kcalPer100g: per100(candidate.kcalPer100g, "calories"),
-              proteinPer100g: per100(candidate.proteinPer100g, "protein"),
-              carbsPer100g: per100(candidate.carbsPer100g, "carbs"),
-              fatPer100g: per100(candidate.fatPer100g, "fat"),
-              defaultServingGrams: candidate.defaultServingGrams,
-              assumptionNote: candidate.assumptionNote ?? null,
-            });
+            const result = await savePantryItemAction(
+              {
+                name: candidate.name,
+                brand: candidate.brand ?? null,
+                barcode: candidate.barcode ?? null,
+                kcalPer100g: per100(candidate.kcalPer100g, "calories"),
+                proteinPer100g: per100(candidate.proteinPer100g, "protein"),
+                carbsPer100g: per100(candidate.carbsPer100g, "carbs"),
+                fatPer100g: per100(candidate.fatPer100g, "fat"),
+                defaultServingGrams: candidate.defaultServingGrams,
+                assumptionNote: candidate.assumptionNote ?? null,
+              },
+              date,
+              todayKey(),
+            );
+            applySnapshot(result);
             if (favoritesOpen || favoritesData !== null) {
               void loadFavorites();
             }
@@ -1729,27 +1877,56 @@ export default function Dashboard() {
 
       {/* Day list (AC-17) */}
       <section style={{ marginTop: 16, display: "grid", gap: 10 }} aria-label="Entries for the day">
-        {rows.length === 0 ? (
+        {visibleDay === null && pendingForDate.length === 0 ? (
+          <p className="muted">Loading entries…</p>
+        ) : rows.length === 0 && pendingForDate.length === 0 ? (
           <p className="muted">No entries for this day yet. Use Manual entry below.</p>
         ) : null}
+        {pendingForDate.map((pending) => (
+          <div
+            key={pending.tempId}
+            className="card"
+            data-pending="true"
+            aria-busy="true"
+            style={{ padding: 12, opacity: 0.75 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <strong>{pending.name}</strong>
+              <span>
+                {r0(pending.kcal)} kcal · P {r1(pending.proteinG)}g · C {r1(pending.carbsG)}g · F {r1(pending.fatG)}g
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
+              <Spinner />
+              {pending.busyLabel ?? "Saving…"}
+            </div>
+          </div>
+        ))}
         {rows.map((row) =>
           row.type === "single" ? (
             <EntryRow
               key={row.entry.id}
               entry={row.entry}
-              onChanged={refresh}
+              onSnapshot={applySnapshot}
               onDelete={() => onDelete(row.entry.id)}
               onCorrect={() => startCorrection(row.entry)}
               onSaveFavorite={async () => {
-                await saveEntryToFavorites(row.entry.id);
-                await refresh();
+                const result = await saveEntryToFavorites(row.entry.id, undefined, date, todayKey());
+                applySnapshot(result);
+                if (favoritesData !== null) {
+                  setFavoritesData((prev) =>
+                    prev ? { ...prev, favoriteMeals: [result.favorite, ...prev.favoriteMeals] } : prev,
+                  );
+                }
               }}
             />
           ) : (
             <div key={row.groupId} className="card" style={{ padding: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <div className="muted" style={{ fontSize: 13 }}>
-                  {new Date(row.entries[0].createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  <span suppressHydrationWarning>
+                    {new Date(row.entries[0].createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </span>
                   {" · "}
                   {r0(row.entries.reduce((s, e) => s + e.kcal, 0))} kcal · P{" "}
                   {r1(row.entries.reduce((s, e) => s + e.proteinG, 0))}g · C{" "}
@@ -1758,13 +1935,18 @@ export default function Dashboard() {
                 </div>
                 <GroupSaveButton
                   onSave={async () => {
-                    await saveGroupToFavorites(row.groupId);
-                    await refresh();
+                    const result = await saveGroupToFavorites(row.groupId, undefined, date, todayKey());
+                    applySnapshot(result);
+                    if (favoritesData !== null) {
+                      setFavoritesData((prev) =>
+                        prev ? { ...prev, favoriteMeals: [result.favorite, ...prev.favoriteMeals] } : prev,
+                      );
+                    }
                   }}
                 />
               </div>
               {row.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} onChanged={refresh} onDelete={() => onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
+                <EntryRow key={e.id} entry={e} onSnapshot={applySnapshot} onDelete={() => onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
               ))}
             </div>
           )
@@ -1860,27 +2042,30 @@ export default function Dashboard() {
       <HistoryTrendsSection
         trends={trends}
         error={trendsError}
-        onChanged={refresh}
+        localDate={date}
+        onSnapshot={applySnapshot}
       />
 
       <ManualEntryForm
         key={manualPrefill ? manualPrefill.nonce : "manual-base"}
         date={date}
-        onAdded={(entries) => applyEntriesLocally(entries)}
+        onBeginOptimistic={(drafts) => beginOptimistic(date, drafts)}
+        onCommitOptimistic={commitOptimistic}
+        onRollbackOptimistic={rollbackOptimistic}
         onAnnounce={announce}
         prefill={manualPrefill}
       />
       <TdeeCalculator
         onSetGoal={async (goal, meta) => {
-          await applyGoal(date, goal, meta);
-          await refresh();
+          const result = await applyGoal(date, goal, meta, todayKey());
+          applySnapshot(result);
         }}
         onOverride={async (g) => {
-          await overrideGoal(g, date);
-          await refresh();
+          const result = await overrideGoal(g, date, todayKey());
+          applySnapshot(result);
         }}
       />
-      <SettingsPanel day={day} onSaved={refresh} />
+      <SettingsPanel day={day} localDate={date} onSnapshot={applySnapshot} />
 
       {/* Bottom thumb-zone input bar (AC-8): text composer + Force web
           search toggle, Manual entry link, and Photo/Barcode/Voice capture */}
@@ -2141,28 +2326,43 @@ function FavoritesPanel({
   data,
   error,
   date,
-  onChanged,
-  onRelog,
+  onSnapshot,
+  onBeginOptimistic,
+  onCommitOptimistic,
+  onRollbackOptimistic,
+  onPantryRemoved,
+  onFavoriteRemoved,
+  onFavoriteSaved,
 }: {
   data: FavoritesData | null;
   error: string | null;
   date: string;
-  onChanged: () => Promise<void>;
-  onRelog: (entries: DayView["entries"]) => void;
+  onSnapshot: (snapshot: DashboardSnapshot) => void;
+  onBeginOptimistic: (drafts: OptimisticDraft[]) => string[];
+  onCommitOptimistic: (ids: string[], snapshot: DashboardSnapshot) => void;
+  onRollbackOptimistic: (ids: string[]) => void;
+  onPantryRemoved: (id: string) => void;
+  onFavoriteRemoved: (id: string) => void;
+  onFavoriteSaved: (favorite: FavoritesData["favoriteMeals"][number]) => void;
 }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [gramsById, setGramsById] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const busyRef = useRef(false);
 
-  async function runAction(key: string, fn: () => Promise<unknown>) {
+  async function runAction<T extends DashboardSnapshot>(
+    key: string,
+    fn: () => Promise<T>,
+    after?: (result: T) => void,
+  ) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusyKey(key);
     setActionError(null);
     try {
-      await fn();
-      await onChanged();
+      const result = await fn();
+      onSnapshot(result);
+      after?.(result);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not complete that action.");
     } finally {
@@ -2171,15 +2371,21 @@ function FavoritesPanel({
     }
   }
 
-  async function runRelog(key: string, fn: () => Promise<DayView["entries"]>) {
+  async function runRelog<T extends DashboardSnapshot>(
+    key: string,
+    optimistic: OptimisticDraft[],
+    fn: () => Promise<T>,
+  ) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusyKey(key);
     setActionError(null);
+    const tempIds = onBeginOptimistic(optimistic);
     try {
-      const entries = await fn();
-      onRelog(entries);
+      const result = await fn();
+      onCommitOptimistic(tempIds, result);
     } catch (err) {
+      onRollbackOptimistic(tempIds);
       setActionError(err instanceof Error ? err.message : "Could not complete that action.");
     } finally {
       busyRef.current = false;
@@ -2231,13 +2437,30 @@ function FavoritesPanel({
                         className="btn btn-primary"
                         disabled={busyKey === `${item.id}-relog`}
                         aria-busy={busyKey === `${item.id}-relog` ? "true" : undefined}
-                        onClick={() =>
-                          void runRelog(`${item.id}-relog`, async () => {
-                            const raw = (gramsById[item.id] ?? "").trim();
-                            const opts = raw ? { grams: Number(raw) } : {};
-                            return await relogPantryItem(item.id, date, opts);
-                          })
-                        }
+                        onClick={() => {
+                          const raw = (gramsById[item.id] ?? "").trim();
+                          const grams = raw ? Number(raw) : item.defaultServingGrams;
+                          const optimisticGrams =
+                            Number.isFinite(grams) && grams > 0 ? grams : item.defaultServingGrams;
+                          const ratio = optimisticGrams / 100;
+                          void runRelog(
+                            `${item.id}-relog`,
+                            [
+                              {
+                                name: item.name,
+                                kcal: item.kcalPer100g * ratio,
+                                proteinG: item.proteinPer100g * ratio,
+                                carbsG: item.carbsPer100g * ratio,
+                                fatG: item.fatPer100g * ratio,
+                                busyLabel: "Re-logging…",
+                              },
+                            ],
+                            async () => {
+                              const opts = raw ? { grams: Number(raw) } : {};
+                              return await relogPantryItem(item.id, date, opts, todayKey());
+                            },
+                          );
+                        }}
                       >
                         {busyKey === `${item.id}-relog` ? <><Spinner />Re-logging…</> : "Re-log"}
                       </button>
@@ -2247,7 +2470,11 @@ function FavoritesPanel({
                         disabled={busyKey === `${item.id}-remove`}
                         aria-busy={busyKey === `${item.id}-remove` ? "true" : undefined}
                         onClick={() =>
-                          void runAction(`${item.id}-remove`, () => deletePantryItemAction(item.id))
+                          void runAction(
+                            `${item.id}-remove`,
+                            () => deletePantryItemAction(item.id, date, todayKey()),
+                            () => onPantryRemoved(item.id),
+                          )
                         }
                       >
                         {busyKey === `${item.id}-remove` ? <><Spinner />Removing…</> : "Remove from Pantry"}
@@ -2286,7 +2513,18 @@ function FavoritesPanel({
                           disabled={busyKey === `${fav.id}-relog`}
                           aria-busy={busyKey === `${fav.id}-relog` ? "true" : undefined}
                           onClick={() =>
-                            void runRelog(`${fav.id}-relog`, () => relogFavoriteMeal(fav.id, date))
+                            void runRelog(
+                              `${fav.id}-relog`,
+                              fav.items.map((it) => ({
+                                name: it.name,
+                                kcal: it.kcal,
+                                proteinG: it.proteinG,
+                                carbsG: it.carbsG,
+                                fatG: it.fatG,
+                                busyLabel: "Re-logging…",
+                              })),
+                              () => relogFavoriteMeal(fav.id, date, todayKey()),
+                            )
                           }
                         >
                           {busyKey === `${fav.id}-relog` ? <><Spinner />Re-logging…</> : "Re-log"}
@@ -2297,7 +2535,11 @@ function FavoritesPanel({
                           disabled={busyKey === `${fav.id}-remove`}
                           aria-busy={busyKey === `${fav.id}-remove` ? "true" : undefined}
                           onClick={() =>
-                            void runAction(`${fav.id}-remove`, () => deleteFavoriteMealAction(fav.id))
+                            void runAction(
+                              `${fav.id}-remove`,
+                              () => deleteFavoriteMealAction(fav.id, date, todayKey()),
+                              () => onFavoriteRemoved(fav.id),
+                            )
                           }
                         >
                           {busyKey === `${fav.id}-remove` ? <><Spinner />Removing…</> : "Remove from Favorites"}
@@ -2331,7 +2573,18 @@ function FavoritesPanel({
                         disabled={busyKey === `${recent.key}-relog`}
                         aria-busy={busyKey === `${recent.key}-relog` ? "true" : undefined}
                         onClick={() =>
-                          void runRelog(`${recent.key}-relog`, () => relogRecentMeal(recent, date))
+                          void runRelog(
+                            `${recent.key}-relog`,
+                            recent.items.map((it) => ({
+                              name: it.name,
+                              kcal: it.kcal,
+                              proteinG: it.proteinG,
+                              carbsG: it.carbsG,
+                              fatG: it.fatG,
+                              busyLabel: "Re-logging…",
+                            })),
+                            () => relogRecentMeal(recent, date, todayKey()),
+                          )
                         }
                       >
                         {busyKey === `${recent.key}-relog` ? <><Spinner />Re-logging…</> : "Re-log"}
@@ -2342,21 +2595,28 @@ function FavoritesPanel({
                         disabled={busyKey === `${recent.key}-save`}
                         aria-busy={busyKey === `${recent.key}-save` ? "true" : undefined}
                         onClick={() =>
-                          void runAction(`${recent.key}-save`, () =>
-                            saveFavoriteMealAction({
-                              name: recent.name,
-                              items: recent.items.map((it) => ({
-                                name: it.name,
-                                kcal: it.kcal,
-                                proteinG: it.proteinG,
-                                carbsG: it.carbsG,
-                                fatG: it.fatG,
-                                grams: it.grams,
-                                quantity: it.quantity,
-                                unit: it.unit,
-                                assumptionNote: it.assumptionNote,
-                              })),
-                            }),
+                          void runAction(
+                            `${recent.key}-save`,
+                            () =>
+                              saveFavoriteMealAction(
+                                {
+                                  name: recent.name,
+                                  items: recent.items.map((it) => ({
+                                    name: it.name,
+                                    kcal: it.kcal,
+                                    proteinG: it.proteinG,
+                                    carbsG: it.carbsG,
+                                    fatG: it.fatG,
+                                    grams: it.grams,
+                                    quantity: it.quantity,
+                                    unit: it.unit,
+                                    assumptionNote: it.assumptionNote,
+                                  })),
+                                },
+                                date,
+                                todayKey(),
+                              ),
+                            (result) => onFavoriteSaved(result.favorite),
                           )
                         }
                       >
@@ -2377,11 +2637,13 @@ function FavoritesPanel({
 function HistoryTrendsSection({
   trends,
   error,
-  onChanged,
+  localDate,
+  onSnapshot,
 }: {
   trends: TrendsData | null;
   error: string | null;
-  onChanged: () => Promise<void>;
+  localDate: string;
+  onSnapshot: (snapshot: DashboardSnapshot) => void;
 }) {
   const [windowDays, setWindowDays] = useState<7 | 30>(7);
   const [weightKg, setWeightKg] = useState("");
@@ -2422,13 +2684,14 @@ function HistoryTrendsSection({
     }
     try {
       const deviceToday = todayKey();
-      await logWeightCheckIn({
+      const result = await logWeightCheckIn({
         localDate: checkInDate || deviceToday,
         weightKg: kg,
         note: weightNote.trim() || null,
         todayLocalDate: deviceToday,
+        snapshotDate: localDate,
       });
-      await onChanged();
+      onSnapshot(result);
     } catch (err) {
       setWeightError(err instanceof Error ? err.message : "Could not log weight check-in.");
     }
@@ -2530,8 +2793,8 @@ function HistoryTrendsSection({
             onChange={(e) => {
               const checked = e.target.checked;
               setAutoRecalcOverride(checked);
-              void saveAutoRecalcTdee(checked)
-                .then(() => onChanged())
+              void saveAutoRecalcTdee(checked, localDate, todayKey())
+                .then((result) => onSnapshot(result))
                 .catch((err) => {
                   setAutoRecalcOverride(!checked);
                   setWeightError(err instanceof Error ? err.message : "Could not save auto-recalc setting.");
@@ -2570,7 +2833,11 @@ function HistoryTrendsSection({
                   type="button"
                   className="btn btn-destructive"
                   onClick={() => {
-                    void deleteWeightCheckInAction(w.id).then(() => onChanged());
+                    void deleteWeightCheckInAction(w.id, localDate, todayKey())
+                      .then((result) => onSnapshot(result))
+                      .catch((err) => {
+                        setWeightError(err instanceof Error ? err.message : "Could not delete weight check-in.");
+                      });
                   }}
                 >
                   Remove check-in
@@ -2645,14 +2912,14 @@ function GroupSaveButton({ onSave }: { onSave: () => Promise<void> }) {
 
 function EntryRow({
   entry,
-  onChanged,
+  onSnapshot,
   onDelete,
   onCorrect,
   onSaveFavorite,
   nested,
 }: {
   entry: Entry;
-  onChanged: () => Promise<void>;
+  onSnapshot: (snapshot: DashboardSnapshot) => void;
   onDelete: () => Promise<void>;
   onCorrect?: () => void;
   onSaveFavorite?: () => Promise<void>;
@@ -2715,20 +2982,24 @@ function EntryRow({
     }
     if (!startBusy("edit")) return;
     try {
-      await editEntry(entry.id, {
-        name: name.trim(),
-        kcal: Number(kcal),
-        proteinG: Number(proteinG || 0),
-        carbsG: Number(carbsG || 0),
-        fatG: Number(fatG || 0),
-        grams: entry.grams ? Number(editGrams || entry.grams) : entry.grams,
-        quantity: entry.quantity,
-        unit: entry.unit,
-      });
+      const result = await editEntry(
+        entry.id,
+        {
+          name: name.trim(),
+          kcal: Number(kcal),
+          proteinG: Number(proteinG || 0),
+          carbsG: Number(carbsG || 0),
+          fatG: Number(fatG || 0),
+          grams: entry.grams ? Number(editGrams || entry.grams) : entry.grams,
+          quantity: entry.quantity,
+          unit: entry.unit,
+        },
+        todayKey(),
+      );
       setGramsDraft(null);
       setEditing(false);
       setEditError(null);
-      await onChanged();
+      onSnapshot(result);
     } catch {
       setEditError("Could not save that entry. Your changes were kept — please try again.");
     } finally {
@@ -2755,12 +3026,12 @@ function EntryRow({
     }
   }
 
-  async function handleScale(fn: () => Promise<void>) {
+  async function handleScale(fn: () => Promise<DashboardSnapshot>) {
     if (!startBusy("scale")) return;
     try {
-      await fn();
+      const result = await fn();
       setGramsDraft(null);
-      await onChanged();
+      onSnapshot(result);
     } finally {
       finishBusy("scale");
     }
@@ -2776,7 +3047,9 @@ function EntryRow({
       </div>
       <div className="muted" style={{ fontSize: 13 }}>
         {entry.grams ? `${entry.grams}g · ` : entry.quantity ? `${entry.quantity} ${entry.unit ?? ""} · ` : ""}
-        {new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        <span suppressHydrationWarning>
+          {new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </span>
         {entry.assumptionNote ? ` · ${entry.assumptionNote}` : ""}
       </div>
       {editing ? (
@@ -2838,7 +3111,7 @@ function EntryRow({
                 disabled={busyActions.scale}
                 aria-busy={busyActions.scale ? "true" : undefined}
                 onClick={() => void handleScale(async () => {
-                  await scaleEntryByGrams(entry.id, Number(scaleGrams));
+                  return await scaleEntryByGrams(entry.id, Number(scaleGrams), todayKey());
                 })}
               >
                 {busyActions.scale ? <><Spinner />Scaling…</> : "Scale"}
@@ -2854,7 +3127,7 @@ function EntryRow({
                   disabled={busyActions.scale}
                   aria-busy={busyActions.scale ? "true" : undefined}
                   onClick={() => void handleScale(async () => {
-                    await scaleEntryByMultiplier(entry.id, m);
+                    return await scaleEntryByMultiplier(entry.id, m, todayKey());
                   })}
                 >
                   {m}×
@@ -2900,12 +3173,16 @@ const blankItem = (): ManualItem => ({
 
 function ManualEntryForm({
   date,
-  onAdded,
+  onBeginOptimistic,
+  onCommitOptimistic,
+  onRollbackOptimistic,
   onAnnounce,
   prefill,
 }: {
   date: string;
-  onAdded: (entries: DayView["entries"]) => void;
+  onBeginOptimistic: (drafts: OptimisticDraft[]) => string[];
+  onCommitOptimistic: (ids: string[], snapshot: DashboardSnapshot) => void;
+  onRollbackOptimistic: (ids: string[]) => void;
   onAnnounce: (message: string) => void;
   prefill?: { nonce: number; values: Record<string, unknown> } | null;
 }) {
@@ -2972,17 +3249,35 @@ function ManualEntryForm({
       unit: it.unit || null,
       groupId: null,
     }));
+    // >1 item in one submission creates a grouped card (AC-17).
+    const submittedItemsSignature = JSON.stringify(items);
     busyRef.current = true;
     setBusy(true);
     onAnnounce("Adding entry…");
+    const tempIds = onBeginOptimistic(
+      inputs.map((input) => ({
+        name: input.name,
+        kcal: input.kcal,
+        proteinG: input.proteinG,
+        carbsG: input.carbsG,
+        fatG: input.fatG,
+        busyLabel: "Adding…",
+      })),
+    );
     try {
-      // >1 item in one submission creates a grouped card (AC-17).
-      const saved =
-        inputs.length > 1 ? await addManualEntries(inputs) : [await addManualEntry(inputs[0])];
-      setItems([blankItem()]);
-      onAdded(saved);
+      const result =
+        inputs.length > 1
+          ? await addManualEntries(inputs, todayKey())
+          : await addManualEntry(inputs[0], todayKey());
+      onCommitOptimistic(tempIds, result);
+      // Only clear the form if the user has not started typing the next
+      // entry while this save was in flight.
+      setItems((prev) =>
+        JSON.stringify(prev) === submittedItemsSignature ? [blankItem()] : prev,
+      );
       onAnnounce("Entry saved.");
     } catch {
+      onRollbackOptimistic(tempIds);
       setError("Could not save that entry. Your input was kept — please try again.");
       onAnnounce("Could not add entry. Please try again.");
     } finally {
@@ -3193,7 +3488,15 @@ function TdeeCalculator({
   );
 }
 
-function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<void> }) {
+function SettingsPanel({
+  day,
+  localDate,
+  onSnapshot,
+}: {
+  day: DayView;
+  localDate: string;
+  onSnapshot: (snapshot: DashboardSnapshot) => void;
+}) {
   const router = useRouter();
   const defaults = day.settings.foodDefaults;
   const [meatVeg, setMeatVeg] = useState(defaults.meatVegDefault);
@@ -3283,13 +3586,17 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
           type="button"
           className="btn btn-primary"
           onClick={async () => {
-            await saveAiSettings({
-              primaryProvider: aiProvider,
-              opencodeGoModel,
-              openrouterModel,
-            });
+            const result = await saveAiSettings(
+              {
+                primaryProvider: aiProvider,
+                opencodeGoModel,
+                openrouterModel,
+              },
+              localDate,
+              todayKey(),
+            );
+            onSnapshot(result);
             setAiSavedMsg("AI settings saved.");
-            await onSaved();
           }}
         >
           Save AI settings
@@ -3306,7 +3613,13 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
           const t = e.target.value as "system" | "light" | "dark";
           setTheme(t);
           applyThemeSetting(t);
-          await saveTheme(t);
+          try {
+            const result = await saveTheme(t, localDate, todayKey());
+            onSnapshot(result);
+          } catch {
+            setTheme(day.settings.theme);
+            applyThemeSetting(day.settings.theme);
+          }
         }}
       >
         <option value="system">System (AMOLED true-black in dark)</option>
@@ -3342,9 +3655,13 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
         className="btn btn-primary"
         style={{ marginTop: 16 }}
         onClick={async () => {
-          await saveFoodDefaults({ meatVegDefault: meatVeg, riceDefault: rice, extraRules: extra });
+          const result = await saveFoodDefaults(
+            { meatVegDefault: meatVeg, riceDefault: rice, extraRules: extra },
+            localDate,
+            todayKey(),
+          );
+          onSnapshot(result);
           setSavedMsg("Settings saved.");
-          await onSaved();
         }}
       >
         Save settings

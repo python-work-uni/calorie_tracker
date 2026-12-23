@@ -377,7 +377,30 @@ function createMemoryBackend(): PersistenceBackend {
     async createEntriesSubmission(inputs) {
       if (inputs.length === 0) return [];
       const groupId = inputs.length > 1 ? newId() : null;
-      return inputs.map((input) => memoryCreateEntry({ ...input, groupId }));
+      const now = new Date().toISOString();
+      const entries: FoodEntry[] = inputs.map((input) => ({
+        id: newId(),
+        groupId,
+        localDate: input.localDate,
+        createdAt: now,
+        name: input.name,
+        kcal: input.kcal,
+        proteinG: input.proteinG,
+        carbsG: input.carbsG,
+        fatG: input.fatG,
+        grams: input.grams ?? null,
+        quantity: input.quantity ?? null,
+        unit: input.unit ?? null,
+        assumptionNote: input.assumptionNote ?? null,
+        deletedAt: null,
+      }));
+      const saved = entries.map((entry) => ({ ...entry }));
+      getStore().entries.push(...saved);
+      // Materialise the target snapshot once per date for the whole batch.
+      for (const date of new Set(saved.map((entry) => entry.localDate))) {
+        memoryMaterialiseSnapshot(date, memoryCurrentTarget());
+      }
+      return saved;
     },
     async currentTarget() {
       return memoryCurrentTarget();
@@ -1271,6 +1294,23 @@ function createPostgrestBackend({
     async createEntriesSubmission(inputs) {
       if (inputs.length === 0) return [];
       const groupId = inputs.length > 1 ? newId() : null;
+      const now = new Date().toISOString();
+      const pendingEntries: FoodEntry[] = inputs.map((input) => ({
+        id: newId(),
+        groupId,
+        localDate: input.localDate,
+        createdAt: now,
+        name: input.name,
+        kcal: input.kcal,
+        proteinG: input.proteinG,
+        carbsG: input.carbsG,
+        fatG: input.fatG,
+        grams: input.grams ?? null,
+        quantity: input.quantity ?? null,
+        unit: input.unit ?? null,
+        assumptionNote: input.assumptionNote ?? null,
+        deletedAt: null,
+      }));
       const inserted: FoodEntry[] = [];
       try {
         if (groupId) {
@@ -1278,40 +1318,27 @@ function createPostgrestBackend({
             method: "POST",
             body: {
               id: groupId,
-              created_at: new Date().toISOString(),
+              created_at: now,
               local_date: inputs[0].localDate,
               note: null,
             },
             prefer: "return=representation",
           });
         }
-        for (const input of inputs) {
-          const entry: FoodEntry = {
-            id: newId(),
-            groupId,
-            localDate: input.localDate,
-            createdAt: new Date().toISOString(),
-            name: input.name,
-            kcal: input.kcal,
-            proteinG: input.proteinG,
-            carbsG: input.carbsG,
-            fatG: input.fatG,
-            grams: input.grams ?? null,
-            quantity: input.quantity ?? null,
-            unit: input.unit ?? null,
-            assumptionNote: input.assumptionNote ?? null,
-            deletedAt: null,
-          };
-          const result = await request("entries", {
-            method: "POST",
-            body: entryToRow(entry),
-            prefer: "return=representation",
-          });
-          const row = rowsOf(result)[0];
-          inserted.push(row ? rowToEntry(row) : entry);
+        // One batched insert for the whole submission (P7-AC-5).
+        const result = await request("entries", {
+          method: "POST",
+          body: pendingEntries.map((entry) => entryToRow(entry)),
+          prefer: "return=representation",
+        });
+        const rows = rowsOf(result);
+        for (let i = 0; i < pendingEntries.length; i += 1) {
+          inserted.push(rows[i] ? rowToEntry(rows[i]) : pendingEntries[i]);
         }
-        for (const date of [...new Set(inserted.map((e) => e.localDate))]) {
-          await materialiseSnapshotRow(date, await currentTargetRow());
+        // Resolve/materialise the day's snapshot once per submission/date.
+        const goal = await currentTargetRow();
+        for (const date of new Set(inserted.map((entry) => entry.localDate))) {
+          await materialiseSnapshotRow(date, goal);
         }
         return inserted;
       } catch (err) {
