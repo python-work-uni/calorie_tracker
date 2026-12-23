@@ -31,11 +31,11 @@ function matches(row, [col, expr]) {
   }
   if (expr.startsWith("gte.")) {
     if (value === null || value === undefined) return false;
-    return compareValues(value, expr.slice(5)) >= 0;
+    return compareValues(value, expr.slice(4)) >= 0;
   }
   if (expr.startsWith("lte.")) {
     if (value === null || value === undefined) return false;
-    return compareValues(value, expr.slice(5)) <= 0;
+    return compareValues(value, expr.slice(4)) <= 0;
   }
   if (expr.startsWith("gt.")) {
     if (value === null || value === undefined) return false;

@@ -496,7 +496,7 @@ test("P8-AC-2/P8-T1: daily log totals are lightweight (date + kcal only) in memo
     memoryEntry("2026-12-16", 1800),
     memoryEntry("2026-12-17", 1900),
     memoryEntry("2026-12-18", 2100),
-    memoryEntry("2026-12-18", 100, { id: "e-extra", name: "snack" }),
+    memoryEntry("2026-12-18", 400, { id: "e-extra", name: "snack" }),
     memoryEntry("2026-12-14", 2500, { id: "e-deleted", deletedAt: "2026-12-14T13:00:00.000Z" }),
   ];
   const snapshots = [
@@ -506,7 +506,7 @@ test("P8-AC-2/P8-T1: daily log totals are lightweight (date + kcal only) in memo
   const dailyTotals = [
     { localDate: "2026-12-16", kcal: 1800 },
     { localDate: "2026-12-17", kcal: 1900 },
-    { localDate: "2026-12-18", kcal: 2200 },
+    { localDate: "2026-12-18", kcal: 2500 },
   ];
   const fromEntries = gam.computeGamification({ entries, snapshots, currentGoal: goal, todayLocalDate: "2026-12-18" });
   let fromTotals;
@@ -565,6 +565,10 @@ test("P8-AC-2/P8-T1: recent meals use a bounded recent-entries query capped at 1
       proteinG: entry.proteinG,
       carbsG: entry.carbsG,
       fatG: entry.fatG,
+      grams: entry.grams,
+      quantity: entry.quantity,
+      unit: entry.unit,
+      assumptionNote: entry.assumptionNote,
     });
   }
   const deletedNewest = await mem.createEntry({
