@@ -6,6 +6,10 @@
   --muted: #5b5b5b;
   --card: #f2f2f2;
   --border: #d9d9d9;
+  --accent: #2da44e;
+  --danger: #cf222e;
+  --ring: #0969da;
+  --composer-height: 120px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -41,13 +45,186 @@ body {
   margin: 0;
 }
 
-/* Let form controls shrink inside 1fr grid columns on narrow screens:
-   without this, an input's min-content width forces two-column form
-   grids wider than a 412px viewport (horizontal page scroll, MV-1). */
-input,
+/* Shared form control base (P6-AC-1/P6-AC-2): >=44px touch targets and
+   shrinkable inside narrow grids so a 412px viewport never scrolls sideways. */
+input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
   min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+/* One reusable control system (P6-AC-1) used by every button/link in the
+   dashboard. Short transitions; visible focus ring; pressed inward motion;
+   dimmed/blocked disabled + busy states; selected segmented fills. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  box-sizing: border-box;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-secondary {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+
+.btn-destructive {
+  background: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn-segmented {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--fg);
+  border-radius: 999px;
+}
+
+.btn-segmented[aria-pressed="true"],
+.btn-segmented[aria-selected="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.97);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.22);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.btn:disabled,
+.btn[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.panel-focus:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.toast {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--composer-height, 120px) + 12px);
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .spinner,
+  .toast {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .btn:active {
+    transform: none;
+  }
 }
 
 .card {

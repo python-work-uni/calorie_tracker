@@ -473,7 +473,11 @@ export async function logWeightCheckIn(input: {
   });
   const settings = await getSettings();
   const checkIns = await listWeightCheckIns();
-  const latest = checkIns[checkIns.length - 1];
+  const effectiveToday = resolveDeviceToday(input.todayLocalDate);
+  // Ignore future-dated check-ins (e.g. another timezone) when deciding whether
+  // this weigh-in is the latest one that should recalculate today's goal.
+  const eligible = checkIns.filter((c) => c.localDate <= effectiveToday);
+  const latest = eligible[eligible.length - 1];
   if (
     settings.autoRecalcTdee &&
     settings.tdeeProfile &&
@@ -486,7 +490,6 @@ export async function logWeightCheckIn(input: {
       settings.tdeeGoalSelection,
       record.weightKg,
     );
-    const effectiveToday = resolveDeviceToday(input.todayLocalDate);
     await setGoalForDate(effectiveToday, recalculated);
     await updateSettings({
       manualGoal: null,

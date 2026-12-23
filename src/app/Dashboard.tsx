@@ -57,6 +57,10 @@ type TrendsData = Awaited<ReturnType<typeof getTrendsView>>;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r0 = (n: number) => Math.round(n);
 
+function Spinner() {
+  return <span className="spinner" data-spinner aria-hidden="true" />;
+}
+
 function todayKey(): string {
   return localDateKey(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
 }
@@ -256,7 +260,22 @@ export default function Dashboard() {
   const [day, setDay] = useState<DayView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [undoId, setUndoId] = useState<string | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const undoBusyRef = useRef(false);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const correctionRef = useRef<HTMLElement | null>(null);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [estimateBusy, setEstimateBusy] = useState(false);
+  const estimateBusyRef = useRef(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const confirmBusyRef = useRef(false);
+  const [correctingBusy, setCorrectingBusy] = useState(false);
+  const correctingBusyRef = useRef(false);
+
+  function announce(message: string) {
+    setStatusMessage(message);
+  }
 
   // Phase 4 Favorites/Pantry/Recent panel and History & Trends state (P4-T6/T7).
   const [favoritesOpen, setFavoritesOpen] = useState(false);
@@ -287,16 +306,20 @@ export default function Dashboard() {
   const [photoGrams, setPhotoGrams] = useState("");
   const [photoNote, setPhotoNote] = useState("");
   const [photoBusy, setPhotoBusy] = useState(false);
+  const photoBusyRef = useRef(false);
   const [photoError, setPhotoError] = useState<{ message: string; partialManual: Record<string, unknown> | null } | null>(null);
 
   // Phase 3 barcode scanner state (P3-T7).
   const [barcodeOpen, setBarcodeOpen] = useState(false);
   const [barcodeInput, setBarcodeInput] = useState("");
   const [barcodeBusy, setBarcodeBusy] = useState(false);
+  const barcodeBusyRef = useRef(false);
   const [barcodeError, setBarcodeError] = useState<string | null>(null);
   const [barcodeResult, setBarcodeResult] = useState<BarcodeLookupState | null>(null);
   const [barcodeGrams, setBarcodeGrams] = useState("");
   const [barcodePantryMsg, setBarcodePantryMsg] = useState<string | null>(null);
+  const [barcodeSaving, setBarcodeSaving] = useState(false);
+  const barcodeSavingRef = useRef(false);
   const [barcodeCameraActive, setBarcodeCameraActive] = useState(false);
   const barcodeVideoRef = useRef<HTMLVideoElement | null>(null);
   const barcodeStreamRef = useRef<MediaStream | null>(null);
@@ -306,6 +329,7 @@ export default function Dashboard() {
   // Phase 3 in-app voice capture state (P3-T8).
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const voiceBusyRef = useRef(false);
   const [voiceElapsed, setVoiceElapsed] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceAudio, setVoiceAudio] = useState<RetainedAudio | null>(null);
@@ -336,6 +360,47 @@ export default function Dashboard() {
       setFavoritesError("Could not load Favorites & Recent right now.");
     }
   }, []);
+
+  // Update the viewed day from a write response so single-request writes
+  // (Add/Confirm/Re-log) do not trigger extra server-action reads (P6-AC-3).
+  const applyEntriesLocally = useCallback(
+    (entries: DayView["entries"], mode: "append" | "replace" = "append") => {
+      setDay((prev) => {
+        if (!prev) return prev;
+        const nextEntries =
+          mode === "replace"
+            ? prev.entries.map((e) => entries.find((n) => n.id === e.id) ?? e)
+            : [...prev.entries, ...entries];
+        const active = nextEntries.filter((e) => !e.deletedAt);
+        const hasEntries = active.length > 0;
+        const totalKcal = active.reduce((sum, e) => sum + e.kcal, 0);
+        const targetKcal = prev.target.kcal;
+        const targetKind = prev.target.kind;
+        const status: "hit" | "miss" | "empty" = !hasEntries
+          ? "empty"
+          : targetKind === "surplus"
+            ? totalKcal >= targetKcal
+              ? "hit"
+              : "miss"
+            : totalKcal <= targetKcal
+              ? "hit"
+              : "miss";
+        const weeklyDots = prev.gamification.weeklyDots.map((dot) =>
+          dot.date === prev.date ? { ...dot, hasEntries, totalKcal, status } : dot,
+        );
+        const currentStreak =
+          prev.gamification.currentStreak === 0 && hasEntries && prev.date === todayKey()
+            ? 1
+            : prev.gamification.currentStreak;
+        return {
+          ...prev,
+          entries: nextEntries,
+          gamification: { ...prev.gamification, currentStreak, weeklyDots },
+        };
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -377,6 +442,39 @@ export default function Dashboard() {
       }
     };
   }, []);
+
+  // Publish the dynamic fixed-composer height so the Undo toast can sit
+  // directly above it at any textarea size / safe-area inset (P6-AC-6).
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    const update = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty("--composer-height", `${h}px`);
+      }
+    };
+    update();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(update);
+      observer.observe(el);
+    }
+    window.addEventListener("resize", update);
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [day]);
+
+  // Bring the Correct with AI panel into view and focus it when opened (P6-AC-5).
+  useEffect(() => {
+    if (!correctingEntry) return;
+    const el = correctionRef.current;
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    el.focus({ preventScroll: true });
+  }, [correctingEntry]);
 
   useEffect(() => {
     if (!barcodeCameraActive) return;
@@ -448,21 +546,47 @@ export default function Dashboard() {
   }
 
   async function onDelete(id: string) {
-    await deleteEntry(id);
+    announce("Deleting entry…");
+    try {
+      await deleteEntry(id);
+    } catch {
+      setError("Could not delete that entry. Nothing was changed — please try again.");
+      announce("Could not delete entry. Please try again.");
+      return;
+    }
     setUndoId(id);
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoId(null), 10000);
+    announce("Entry removed. Undo is available.");
     await refresh();
   }
 
   async function onUndo(id: string) {
-    await undoDeleteEntry(id);
-    setUndoId(null);
-    await refresh();
+    if (undoBusyRef.current) return;
+    undoBusyRef.current = true;
+    setUndoBusy(true);
+    announce("Undoing delete…");
+    try {
+      await undoDeleteEntry(id);
+      setUndoId(null);
+      announce("Delete undone. Entry restored.");
+      await refresh();
+    } catch {
+      setError("Could not undo that delete. Please try again.");
+      announce("Could not undo delete. Please try again.");
+    } finally {
+      undoBusyRef.current = false;
+      setUndoBusy(false);
+    }
   }
 
   async function callEstimate() {
+    if (estimateBusyRef.current) return;
+    if (!mealText.trim()) return;
+    estimateBusyRef.current = true;
+    setEstimateBusy(true);
     setEstimateError(null);
+    announce("Estimating your meal…");
     try {
       const res = await fetch("/api/ai/estimate", {
         method: "POST",
@@ -471,16 +595,18 @@ export default function Dashboard() {
       });
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (!res.ok || !data || !Array.isArray(data.items)) {
+        const message =
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "The AI provider could not estimate that meal right now. Your text has been kept — please retry, or enter it manually.";
         setEstimateError({
-          message:
-            typeof data?.error === "string" && data.error
-              ? data.error
-              : "The AI provider could not estimate that meal right now. Your text has been kept — please retry, or enter it manually.",
+          message,
           partialManual:
             data?.partialManual && typeof data.partialManual === "object"
               ? (data.partialManual as Record<string, unknown>)
               : null,
         });
+        announce("Estimate failed. Your text was kept — please try again.");
         return;
       }
       setPreview({
@@ -490,19 +616,26 @@ export default function Dashboard() {
         providerUsed: typeof data.providerUsed === "string" ? data.providerUsed : undefined,
         fallbackUsed: data.fallbackUsed === true,
       });
+      announce("Estimate ready — review Preview & Confirm.");
     } catch {
-      setEstimateError({
-        message:
-          "Could not reach the AI provider. Your text has been kept — please retry, or enter it manually.",
-        partialManual: null,
-      });
+      const message =
+        "Could not reach the AI provider. Your text has been kept — please retry, or enter it manually.";
+      setEstimateError({ message, partialManual: null });
+      announce("Estimate failed. Your text was kept — please try again.");
+    } finally {
+      estimateBusyRef.current = false;
+      setEstimateBusy(false);
     }
   }
 
   async function callCorrect() {
     if (!correctingEntry) return;
+    if (correctingBusyRef.current) return;
     const entry = correctingEntry;
+    correctingBusyRef.current = true;
+    setCorrectingBusy(true);
     setCorrectionError(null);
+    announce("Correcting entry…");
     try {
       const res = await fetch("/api/ai/correct", {
         method: "POST",
@@ -516,16 +649,18 @@ export default function Dashboard() {
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       const item = data?.item as Record<string, unknown> | undefined;
       if (!res.ok || !data || !item) {
+        const message =
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "The AI provider could not correct that entry right now. Your correction has been kept — please retry.";
         setCorrectionError({
-          message:
-            typeof data?.error === "string" && data.error
-              ? data.error
-              : "The AI provider could not correct that entry right now. Your correction has been kept — please retry.",
+          message,
           partialManual:
             data?.partialManual && typeof data.partialManual === "object"
               ? (data.partialManual as Record<string, unknown>)
               : null,
         });
+        announce("Correction failed. Your correction was kept — please try again.");
         return;
       }
       setPreview({
@@ -538,12 +673,15 @@ export default function Dashboard() {
         originalKcal: entry.kcal,
       });
       setCorrectingEntry(null);
+      announce("Correction ready — review Preview & Confirm.");
     } catch {
-      setCorrectionError({
-        message:
-          "Could not reach the AI provider. Your correction has been kept — please retry.",
-        partialManual: null,
-      });
+      const message =
+        "Could not reach the AI provider. Your correction has been kept — please retry.";
+      setCorrectionError({ message, partialManual: null });
+      announce("Correction failed. Your correction was kept — please try again.");
+    } finally {
+      correctingBusyRef.current = false;
+      setCorrectingBusy(false);
     }
   }
 
@@ -553,6 +691,7 @@ export default function Dashboard() {
     setCorrectionForce(false);
     setCorrectionError(null);
     setPreview(null);
+    announce("Correction panel opened.");
   }
 
   function enterManuallyFrom(partialManual: Record<string, unknown> | null) {
@@ -578,11 +717,15 @@ export default function Dashboard() {
   }
 
   async function analyzePhoto() {
-    setPhotoError(null);
+    if (photoBusyRef.current) return;
+    photoBusyRef.current = true;
     setPhotoBusy(true);
+    setPhotoError(null);
+    announce("Analyzing photos…");
     try {
       if (photoFiles.length === 0) {
         setPhotoError({ message: "Select at least one photo first.", partialManual: null });
+        announce("Photo analysis failed. Select at least one photo first.");
         return;
       }
       let prepared = photoPrepared;
@@ -610,16 +753,18 @@ export default function Dashboard() {
       });
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (!res.ok || !data || !Array.isArray(data.items)) {
+        const message =
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "The vision provider could not analyze those photos right now. Your photos have been kept — please retry, or enter the item manually.";
         setPhotoError({
-          message:
-            typeof data?.error === "string" && data.error
-              ? data.error
-              : "The vision provider could not analyze those photos right now. Your photos have been kept — please retry, or enter the item manually.",
+          message,
           partialManual:
             data?.partialManual && typeof data.partialManual === "object"
               ? (data.partialManual as Record<string, unknown>)
               : null,
         });
+        announce("Photo analysis failed. Your photos were kept — please try again.");
         return;
       }
       setPreview({
@@ -639,15 +784,16 @@ export default function Dashboard() {
             ? (data.pantryCandidate as PreviewPantryCandidate)
             : null,
       });
+      announce("Photos analyzed — preview ready.");
     } catch (err) {
-      setPhotoError({
-        message:
-          err instanceof Error && err.message
-            ? err.message
-            : "Could not analyze those photos. Your photos have been kept — please retry, or enter the item manually.",
-        partialManual: null,
-      });
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not analyze those photos. Your photos have been kept — please retry, or enter the item manually.";
+      setPhotoError({ message, partialManual: null });
+      announce("Photo analysis failed. Your photos were kept — please try again.");
     } finally {
+      photoBusyRef.current = false;
       setPhotoBusy(false);
     }
   }
@@ -694,11 +840,14 @@ export default function Dashboard() {
   }
 
   async function runBarcodeLookup(rawOverride?: string) {
+    if (barcodeBusyRef.current) return;
     const raw = rawOverride ?? barcodeInput;
     stopBarcodeCamera();
+    barcodeBusyRef.current = true;
+    setBarcodeBusy(true);
     setBarcodeError(null);
     setBarcodePantryMsg(null);
-    setBarcodeBusy(true);
+    announce("Looking up barcode…");
     try {
       const res = await fetch("/api/barcode/lookup", {
         method: "POST",
@@ -707,12 +856,13 @@ export default function Dashboard() {
       });
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (!res.ok || !data) {
-        setBarcodeResult(null);
-        setBarcodeError(
+        const message =
           typeof data?.error === "string" && data.error
             ? data.error
-            : "Barcode lookup is unavailable right now. Please photograph the nutrition label or enter the item manually.",
-        );
+            : "Barcode lookup is unavailable right now. Please photograph the nutrition label or enter the item manually.";
+        setBarcodeResult(null);
+        setBarcodeError(message);
+        announce("Barcode lookup failed. Please try again.");
         return;
       }
       setBarcodeResult({
@@ -726,12 +876,15 @@ export default function Dashboard() {
         suggestLabelPhoto: data.suggestLabelPhoto === true,
         message: typeof data.message === "string" ? data.message : undefined,
       });
+      announce(data.found === true ? "Barcode product found." : "Barcode not found.");
     } catch {
       setBarcodeResult(null);
       setBarcodeError(
         "Could not reach barcode lookup. Please photograph the nutrition label or enter the item manually.",
       );
+      announce("Barcode lookup failed. Please try again.");
     } finally {
+      barcodeBusyRef.current = false;
       setBarcodeBusy(false);
     }
   }
@@ -798,9 +951,45 @@ export default function Dashboard() {
     });
   }
 
+  async function saveBarcodeProductToPantry() {
+    if (barcodeSavingRef.current) return;
+    const product = barcodeResult?.product;
+    if (!product || !barcodeResult) return;
+    barcodeSavingRef.current = true;
+    setBarcodeSaving(true);
+    setBarcodePantryMsg(null);
+    announce("Saving product to Favorites/Pantry…");
+    try {
+      await savePantryItemAction({
+        name: product.name,
+        brand: product.brand ?? null,
+        barcode: product.barcode ?? barcodeResult.barcode,
+        kcalPer100g: product.kcalPer100g,
+        proteinPer100g: product.proteinPer100g,
+        carbsPer100g: product.carbsPer100g,
+        fatPer100g: product.fatPer100g,
+        defaultServingGrams: product.defaultServingGrams,
+        assumptionNote: product.assumptionNote ?? null,
+      });
+      setBarcodePantryMsg("Saved to Favorites/Pantry.");
+      announce("Product saved.");
+      if (favoritesOpen || favoritesData !== null) {
+        void loadFavorites();
+      }
+    } catch {
+      setBarcodePantryMsg("Could not save to Favorites/Pantry.");
+      announce("Could not save product. Please try again.");
+    } finally {
+      barcodeSavingRef.current = false;
+      setBarcodeSaving(false);
+    }
+  }
+
   async function submitVoiceAudio(audio: RetainedAudio) {
+    if (voiceBusyRef.current) return;
+    voiceBusyRef.current = true;
     setVoiceBusy(true);
-    setVoiceError(null);
+    announce("Transcribing recording…");
     try {
       const audioBase64 = await blobToBase64(audio.blob);
       const res = await fetch("/api/ai/transcribe", {
@@ -815,20 +1004,25 @@ export default function Dashboard() {
       });
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (!res.ok || !data || typeof data.transcript !== "string") {
-        setVoiceError(
+        const message =
           typeof data?.error === "string" && data.error
             ? data.error
-            : "Transcription is unavailable right now. Your recording was kept — retry or type your meal manually.",
-        );
+            : "Transcription is unavailable right now. Your recording was kept — retry or type your meal manually.";
+        setVoiceError(message);
+        announce("Transcription failed. Your recording was kept — retry or type manually.");
         return;
       }
       setMealText(data.transcript);
       setVoiceAudio(null);
+      setVoiceError(null);
+      announce("Transcription complete — meal description updated.");
     } catch {
-      setVoiceError(
-        "Could not reach transcription. Your recording was kept — retry or type your meal manually.",
-      );
+      const message =
+        "Could not reach transcription. Your recording was kept — retry or type your meal manually.";
+      setVoiceError(message);
+      announce("Transcription failed. Your recording was kept — retry or type manually.");
     } finally {
+      voiceBusyRef.current = false;
       setVoiceBusy(false);
     }
   }
@@ -942,9 +1136,11 @@ export default function Dashboard() {
   }
 
   async function confirmPreview() {
+    if (confirmBusyRef.current) return;
     if (!preview) return;
     if (previewHasMissingRequiredValues(preview.items)) {
       setError("Fill in every required preview value before saving.");
+      announce("Could not save: fill in every required preview value before saving.");
       return;
     }
     const items = preview.items
@@ -952,23 +1148,42 @@ export default function Dashboard() {
       .map(fromPreviewItem);
     if (items.length === 0) {
       setError("Preview needs at least one named item before saving.");
+      announce("Could not save: preview needs at least one named item.");
       return;
     }
+    confirmBusyRef.current = true;
+    setConfirmBusy(true);
+    setError(null);
+    announce("Saving confirmed entry…");
     try {
       if (preview.mode === "estimate" || preview.mode === "photo" || preview.mode === "barcode") {
-        await confirmAiEntries(date, items);
-      } else if (preview.originalEntryId) {
-        await confirmEntryCorrection(preview.originalEntryId, items[0]);
+        const saved = await confirmAiEntries(date, items);
+        setPreview(null);
+        setMealText("");
+        setCorrectionText("");
+        setCorrectingEntry(null);
+        applyEntriesLocally(saved);
+        announce("Saved. Entry added to your day.");
+        return;
+      }
+      if (preview.originalEntryId) {
+        const updated = await confirmEntryCorrection(preview.originalEntryId, items[0]);
+        setPreview(null);
+        setMealText("");
+        setCorrectionText("");
+        setCorrectingEntry(null);
+        if (updated) applyEntriesLocally([updated], "replace");
+        announce("Saved. Entry updated.");
+        return;
       }
     } catch {
       setError("Could not save the confirmed item. Nothing was changed — please try again.");
+      announce("Could not save the confirmed item. Please try again.");
       return;
+    } finally {
+      confirmBusyRef.current = false;
+      setConfirmBusy(false);
     }
-    setPreview(null);
-    setMealText("");
-    setCorrectionText("");
-    setCorrectingEntry(null);
-    await refresh();
   }
 
   if (!day) {
@@ -999,25 +1214,44 @@ export default function Dashboard() {
 
   return (
     <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 200px" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {statusMessage}
+      </div>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <h1 style={{ fontSize: 20, margin: 0 }}>Calorie Tracker</h1>
         <form action={logout}>
-          <button type="submit" style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--card)", color: "var(--fg)" }}>
+          <button type="submit" className="btn btn-secondary">
             Log out
           </button>
         </form>
       </header>
 
       {error ? (
-        <p role="alert" style={{ color: "#cf222e" }}>{error}</p>
+        <p role="alert" style={{ color: "var(--danger)" }}>{error}</p>
       ) : null}
 
       {/* Date navigation (AC-24) */}
-      <nav style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 16 }} aria-label="Day navigation">
-        <button onClick={() => { const d = shiftLocalDate(date, -1); setDate(d); void load(d); }}>← Prev</button>
+      <nav style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 16 }} aria-label="Day navigation">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => { const d = shiftLocalDate(date, -1); setDate(d); void load(d); }}
+        >← Prev</button>
         <strong suppressHydrationWarning>{date}</strong>
-        <button onClick={() => { const d = shiftLocalDate(date, 1); setDate(d); void load(d); }}>Next →</button>
-        <button onClick={() => { const t = todayKey(); setDate(t); void load(t); }}>Today</button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => { const d = shiftLocalDate(date, 1); setDate(d); void load(d); }}
+        >Next →</button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => { const t = todayKey(); setDate(t); void load(t); }}
+        >Today</button>
       </nav>
 
       {/* Hero + macros (AC-6, AC-7) */}
@@ -1065,9 +1299,9 @@ export default function Dashboard() {
                   border: "1px solid var(--border)",
                   background:
                     dot.status === "hit"
-                      ? "#2da44e"
+                      ? "var(--accent)"
                       : dot.status === "miss"
-                        ? "#cf222e"
+                        ? "var(--danger)"
                         : "transparent",
                 }}
               />
@@ -1101,9 +1335,9 @@ export default function Dashboard() {
       <div style={{ marginTop: 16 }}>
         <button
           type="button"
+          className="btn btn-secondary"
           onClick={() => void toggleFavorites()}
           aria-expanded={favoritesOpen}
-          style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--card)", color: "var(--fg)" }}
         >
           Favorites &amp; Recent
         </button>
@@ -1114,16 +1348,25 @@ export default function Dashboard() {
           error={favoritesError}
           date={date}
           onChanged={refresh}
+          onRelog={(entries) => applyEntriesLocally(entries)}
         />
       ) : null}
 
       {/* AI failure banner (AC-34): input/toggle preserved, Retry/manual options */}
       {estimateError ? (
         <section className="card" style={{ padding: 16, marginTop: 16 }}>
-          <p role="alert" style={{ color: "#cf222e", marginTop: 0 }}>{estimateError.message}</p>
+          <p role="alert" style={{ color: "var(--danger)", marginTop: 0 }}>{estimateError.message}</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => void callEstimate()}>Retry</button>
-            <button type="button" onClick={enterManually}>Enter manually</button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={estimateBusy}
+              aria-busy={estimateBusy ? "true" : undefined}
+              onClick={() => void callEstimate()}
+            >
+              {estimateBusy ? <><Spinner />Retrying…</> : "Retry"}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={enterManually}>Enter manually</button>
           </div>
         </section>
       ) : null}
@@ -1135,21 +1378,21 @@ export default function Dashboard() {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button
               type="button"
+              className="btn btn-segmented"
               aria-pressed={photoMode === "label"}
               onClick={() => setPhotoMode("label")}
-              style={{ fontWeight: photoMode === "label" ? 700 : undefined }}
             >
               Nutrition label
             </button>
             <button
               type="button"
+              className="btn btn-segmented"
               aria-pressed={photoMode === "meal"}
               onClick={() => setPhotoMode("meal")}
-              style={{ fontWeight: photoMode === "meal" ? 700 : undefined }}
             >
               Meal photo(s)
             </button>
-            <button type="button" onClick={() => setPhotoOpen(false)}>
+            <button type="button" className="btn btn-secondary" onClick={() => setPhotoOpen(false)}>
               Close photo panel
             </button>
           </div>
@@ -1174,6 +1417,7 @@ export default function Dashboard() {
                   />
                   <button
                     type="button"
+                    className="btn btn-destructive"
                     onClick={() => {
                       URL.revokeObjectURL(p.previewUrl);
                       setPhotoPrepared((prev) => {
@@ -1218,21 +1462,28 @@ export default function Dashboard() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button
                 type="button"
+                className="btn btn-primary"
                 onClick={() => void analyzePhoto()}
                 disabled={photoBusy}
-                style={{ padding: "10px 16px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+                aria-busy={photoBusy ? "true" : undefined}
               >
-                Analyze photo
+                {photoBusy ? <><Spinner />Analyzing…</> : "Analyze photo"}
               </button>
             </div>
             {photoError ? (
               <div role="alert" style={{ display: "grid", gap: 8 }}>
-                <p style={{ color: "#cf222e", margin: 0 }}>{photoError.message}</p>
+                <p style={{ color: "var(--danger)", margin: 0 }}>{photoError.message}</p>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" onClick={() => void analyzePhoto()}>
-                    Retry
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={photoBusy}
+                    aria-busy={photoBusy ? "true" : undefined}
+                    onClick={() => void analyzePhoto()}
+                  >
+                    {photoBusy ? <><Spinner />Retrying…</> : "Retry"}
                   </button>
-                  <button type="button" onClick={() => enterManuallyFrom(photoError.partialManual)}>
+                  <button type="button" className="btn btn-secondary" onClick={() => enterManuallyFrom(photoError.partialManual)}>
                     Enter manually
                   </button>
                 </div>
@@ -1249,11 +1500,11 @@ export default function Dashboard() {
           <div style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {barcodeCameraActive ? (
-                <button type="button" onClick={stopBarcodeCamera}>
+                <button type="button" className="btn btn-secondary" onClick={stopBarcodeCamera}>
                   Stop camera
                 </button>
               ) : (
-                <button type="button" onClick={() => void startBarcodeCamera()}>
+                <button type="button" className="btn btn-secondary" onClick={() => void startBarcodeCamera()}>
                   Start camera scan
                 </button>
               )}
@@ -1288,14 +1539,16 @@ export default function Dashboard() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button
                 type="button"
+                className="btn btn-primary"
                 onClick={() => void runBarcodeLookup()}
                 disabled={barcodeBusy}
-                style={{ padding: "10px 16px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+                aria-busy={barcodeBusy ? "true" : undefined}
               >
-                Look up barcode
+                {barcodeBusy ? <><Spinner />Looking up…</> : "Look up barcode"}
               </button>
               <button
                 type="button"
+                className="btn btn-secondary"
                 onClick={() => {
                   stopBarcodeCamera();
                   setBarcodeOpen(false);
@@ -1305,7 +1558,7 @@ export default function Dashboard() {
               </button>
             </div>
             {barcodeError ? (
-              <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{barcodeError}</p>
+              <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{barcodeError}</p>
             ) : null}
             {barcodeResult?.suggestLabelPhoto ? (
               <div style={{ display: "grid", gap: 8 }}>
@@ -1315,6 +1568,7 @@ export default function Dashboard() {
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button
                     type="button"
+                    className="btn btn-secondary"
                     onClick={() => {
                       stopBarcodeCamera();
                       setPhotoMode("label");
@@ -1325,7 +1579,7 @@ export default function Dashboard() {
                   >
                     Photograph nutrition label
                   </button>
-                  <button type="button" onClick={() => enterManuallyFrom(null)}>
+                  <button type="button" className="btn btn-secondary" onClick={() => enterManuallyFrom(null)}>
                     Enter manually
                   </button>
                 </div>
@@ -1351,7 +1605,8 @@ export default function Dashboard() {
                   {r1(barcodeResult.product.carbsPer100g)}g · F{" "}
                   {r1(barcodeResult.product.fatPer100g)}g
                 </p>
-                {barcodeResult.product.assumptionNote ? (
+                {barcodeResult.product.assumptionNote &&
+                barcodeResult.product.assumptionNote !== barcodeResult.product.name ? (
                   <p className="muted" style={{ margin: 0, fontSize: 12 }}>
                     {barcodeResult.product.assumptionNote}
                   </p>
@@ -1367,35 +1622,17 @@ export default function Dashboard() {
                   />
                 </label>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" onClick={continueBarcodeToPreview}>
+                  <button type="button" className="btn btn-primary" onClick={continueBarcodeToPreview}>
                     Continue to Preview
                   </button>
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (!barcodeResult.product) return;
-                      try {
-                        await savePantryItemAction({
-                          name: barcodeResult.product.name,
-                          brand: barcodeResult.product.brand ?? null,
-                          barcode: barcodeResult.product.barcode ?? barcodeResult.barcode,
-                          kcalPer100g: barcodeResult.product.kcalPer100g,
-                          proteinPer100g: barcodeResult.product.proteinPer100g,
-                          carbsPer100g: barcodeResult.product.carbsPer100g,
-                          fatPer100g: barcodeResult.product.fatPer100g,
-                          defaultServingGrams: barcodeResult.product.defaultServingGrams,
-                          assumptionNote: barcodeResult.product.assumptionNote ?? null,
-                        });
-                        setBarcodePantryMsg("Saved to Favorites/Pantry.");
-                        if (favoritesOpen || favoritesData !== null) {
-                          void loadFavorites();
-                        }
-                      } catch {
-                        setBarcodePantryMsg("Could not save to Favorites/Pantry.");
-                      }
-                    }}
+                    className="btn btn-secondary"
+                    disabled={barcodeSaving}
+                    aria-busy={barcodeSaving ? "true" : undefined}
+                    onClick={() => void saveBarcodeProductToPantry()}
                   >
-                    Save to Favorites/Pantry
+                    {barcodeSaving ? <><Spinner />Saving…</> : "Save to Favorites/Pantry"}
                   </button>
                 </div>
                 {barcodePantryMsg ? <p role="status" style={{ margin: 0 }}>{barcodePantryMsg}</p> : null}
@@ -1407,29 +1644,43 @@ export default function Dashboard() {
 
       {/* Voice recording panel (P3-T8, AC-8/AC-13/AC-34) */}
       {voiceRecording || voiceBusy || voiceError || voiceAudio ? (
-        <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Voice recording">
+        <section
+          className="card"
+          style={{ padding: 16, marginTop: 16 }}
+          aria-label="Voice recording"
+          aria-busy={voiceBusy ? "true" : undefined}
+        >
           <h2 style={{ marginTop: 0, fontSize: 17 }}>Voice recording</h2>
           {voiceRecording ? (
             <div style={{ display: "grid", gap: 8 }}>
               <p className="muted" style={{ margin: 0, fontSize: 13 }} role="status">
                 Recording… {voiceElapsed}s / 60s
               </p>
-              <button type="button" onClick={stopVoiceRecording}>
+              <button type="button" className="btn btn-destructive" onClick={stopVoiceRecording}>
                 Stop recording
               </button>
             </div>
           ) : null}
           {voiceBusy ? (
-            <p className="muted" style={{ margin: 0, fontSize: 13 }} role="status">
-              Transcribing recording…
+            <p className="muted" style={{ margin: 0, fontSize: 13, display: "flex", alignItems: "center", gap: 8 }} role="status">
+              <Spinner />
+              {voiceError ? "Retrying transcription…" : "Transcribing recording…"}
             </p>
           ) : null}
-          {voiceError ? (
+          {voiceError || (voiceAudio && !voiceBusy) ? (
             <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-              <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{voiceError}</p>
-              {voiceAudio && !voiceBusy ? (
-                <button type="button" onClick={() => void submitVoiceAudio(voiceAudio)}>
-                  Retry transcription
+              {voiceError ? (
+                <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{voiceError}</p>
+              ) : null}
+              {voiceAudio ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={voiceBusy}
+                  aria-busy={voiceBusy ? "true" : undefined}
+                  onClick={() => void submitVoiceAudio(voiceAudio)}
+                >
+                  {voiceBusy ? <><Spinner />Retrying…</> : "Retry transcription"}
                 </button>
               ) : null}
             </div>
@@ -1441,6 +1692,7 @@ export default function Dashboard() {
       {preview ? (
         <PreviewConfirmPanel
           preview={preview}
+          confirming={confirmBusy}
           onChangeItem={updatePreviewItem}
           onRemoveItem={removePreviewItem}
           onCancel={() => { setPreview(null); setCorrectingEntry(null); }}
@@ -1486,7 +1738,7 @@ export default function Dashboard() {
               key={row.entry.id}
               entry={row.entry}
               onChanged={refresh}
-              onDelete={() => void onDelete(row.entry.id)}
+              onDelete={() => onDelete(row.entry.id)}
               onCorrect={() => startCorrection(row.entry)}
               onSaveFavorite={async () => {
                 await saveEntryToFavorites(row.entry.id);
@@ -1504,18 +1756,15 @@ export default function Dashboard() {
                   {r1(row.entries.reduce((s, e) => s + e.carbsG, 0))}g · F{" "}
                   {r1(row.entries.reduce((s, e) => s + e.fatG, 0))}g
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
+                <GroupSaveButton
+                  onSave={async () => {
                     await saveGroupToFavorites(row.groupId);
                     await refresh();
                   }}
-                >
-                  Save to Favorites
-                </button>
+                />
               </div>
               {row.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} onChanged={refresh} onDelete={() => void onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
+                <EntryRow key={e.id} entry={e} onChanged={refresh} onDelete={() => onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
               ))}
             </div>
           )
@@ -1523,15 +1772,29 @@ export default function Dashboard() {
       </section>
 
       {undoId ? (
-        <div role="status" className="card" style={{ position: "fixed", left: 16, right: 16, bottom: 96, padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 20 }}>
+        <div role="status" className="card toast">
           <span>Entry deleted.</span>
-          <button onClick={() => void onUndo(undoId)}>Undo</button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={undoBusy}
+            aria-busy={undoBusy ? "true" : undefined}
+            onClick={() => void onUndo(undoId)}
+          >
+            {undoBusy ? <><Spinner />Undoing…</> : "Undo"}
+          </button>
         </div>
       ) : null}
 
       {/* Natural-language correction prompt (AC-20, P2-T7) */}
       {correctingEntry ? (
-        <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Correct entry with AI">
+        <section
+          ref={correctionRef}
+          tabIndex={-1}
+          className="card panel-focus"
+          style={{ padding: 16, marginTop: 16, scrollMarginTop: 12 }}
+          aria-label="Correct entry with AI"
+        >
           <h2 style={{ marginTop: 0, fontSize: 17 }}>Correct with AI</h2>
           <p className="muted" style={{ fontSize: 13 }}>
             Correcting: {correctingEntry.name} ({r0(correctingEntry.kcal)} kcal)
@@ -1545,28 +1808,48 @@ export default function Dashboard() {
                 onChange={(e) => setCorrectionText(e.target.value)}
               />
             </label>
-            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 14 }}>
+            <label className="check-label">
               <input
                 type="checkbox"
                 checked={correctionForce}
                 onChange={(e) => setCorrectionForce(e.target.checked)}
-              />{" "}
+              />
               Force web search
             </label>
             {correctionError ? (
               <>
-                <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{correctionError.message}</p>
+                <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{correctionError.message}</p>
                 <p className="muted" style={{ fontSize: 13, margin: 0 }}>
                   Your correction text is kept above. Retry, or use Edit on the entry to change it manually.
                 </p>
               </>
             ) : null}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" onClick={() => void callCorrect()}>Correct</button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={correctingBusy}
+                aria-busy={correctingBusy ? "true" : undefined}
+                onClick={() => void callCorrect()}
+              >
+                {correctingBusy ? <><Spinner />Correcting…</> : "Correct"}
+              </button>
               {correctionError ? (
-                <button type="button" onClick={() => void callCorrect()}>Retry</button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={correctingBusy}
+                  aria-busy={correctingBusy ? "true" : undefined}
+                  onClick={() => void callCorrect()}
+                >
+                  {correctingBusy ? <><Spinner />Retrying…</> : "Retry"}
+                </button>
               ) : null}
-              <button type="button" onClick={() => { setCorrectingEntry(null); setCorrectionError(null); }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => { setCorrectingEntry(null); setCorrectionError(null); }}
+              >
                 Cancel
               </button>
             </div>
@@ -1583,7 +1866,8 @@ export default function Dashboard() {
       <ManualEntryForm
         key={manualPrefill ? manualPrefill.nonce : "manual-base"}
         date={date}
-        onSaved={refresh}
+        onAdded={(entries) => applyEntriesLocally(entries)}
+        onAnnounce={announce}
         prefill={manualPrefill}
       />
       <TdeeCalculator
@@ -1601,13 +1885,15 @@ export default function Dashboard() {
       {/* Bottom thumb-zone input bar (AC-8): text composer + Force web
           search toggle, Manual entry link, and Photo/Barcode/Voice capture */}
       <div
+        ref={composerRef}
+        className="composer"
         style={{
           position: "fixed", left: 0, right: 0, bottom: 0, padding: "10px 12px calc(10px + env(safe-area-inset-bottom))",
           background: "var(--bg)", borderTop: "1px solid var(--border)", display: "grid", gap: 8, zIndex: 10,
         }}
       >
         <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
-          <label style={{ flex: 1, display: "grid", gap: 4, fontSize: 13 }}>
+          <label style={{ flex: 1, display: "grid", gap: 4, fontSize: 13, minWidth: 0 }}>
             Meal description
             <textarea
               rows={2}
@@ -1619,26 +1905,29 @@ export default function Dashboard() {
           </label>
           <button
             type="button"
+            className="btn btn-primary"
             onClick={() => void callEstimate()}
-            style={{ padding: "12px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+            disabled={estimateBusy || !mealText.trim()}
+            aria-busy={estimateBusy ? "true" : undefined}
           >
-            Estimate
+            {estimateBusy ? <><Spinner />Estimating…</> : "Estimate"}
           </button>
         </div>
         <div style={{ display: "flex", gap: 8, justifyContent: "space-around", alignItems: "center", flexWrap: "wrap" }}>
-          <a href="#manual-entry" style={{ padding: "10px 16px", borderRadius: 999, background: "#2da44e", color: "#fff", textDecoration: "none", fontWeight: 600 }}>
+          <a href="#manual-entry" className="btn btn-secondary">
             Manual
           </a>
-          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <label className="check-label">
             <input
               type="checkbox"
               checked={forceWebSearch}
               onChange={(e) => setForceWebSearch(e.target.checked)}
-            />{" "}
+            />
             Force web search
           </label>
           <button
             type="button"
+            className="btn btn-secondary"
             onClick={() => {
               stopBarcodeCamera();
               setPhotoOpen(true);
@@ -1650,6 +1939,7 @@ export default function Dashboard() {
           </button>
           <button
             type="button"
+            className="btn btn-secondary"
             onClick={() => {
               setBarcodeOpen(true);
               setPhotoOpen(false);
@@ -1658,7 +1948,7 @@ export default function Dashboard() {
           >
             Barcode
           </button>
-          <button type="button" onClick={() => void startVoiceRecording()}>
+          <button type="button" className="btn btn-secondary" onClick={() => void startVoiceRecording()}>
             Voice
           </button>
         </div>
@@ -1669,6 +1959,7 @@ export default function Dashboard() {
 
 function PreviewConfirmPanel({
   preview,
+  confirming,
   onChangeItem,
   onRemoveItem,
   onCancel,
@@ -1677,6 +1968,7 @@ function PreviewConfirmPanel({
   onRetake,
 }: {
   preview: PreviewState;
+  confirming: boolean;
   onChangeItem: (index: number, patch: Partial<PreviewItem>) => void;
   onRemoveItem: (index: number) => void;
   onCancel: () => void;
@@ -1685,6 +1977,18 @@ function PreviewConfirmPanel({
   onRetake: () => void;
 }) {
   const [pantryMsg, setPantryMsg] = useState<string | null>(null);
+  const [pantrySaving, setPantrySaving] = useState(false);
+  const pantrySavingRef = useRef(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // Bring Preview & Confirm into view and focus it when results arrive (P6-AC-5).
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    el.focus({ preventScroll: true });
+  }, []);
+
   const totals = preview.items.reduce(
     (acc, it) => ({
       kcal: acc.kcal + Number(it.kcal || 0),
@@ -1705,7 +2009,13 @@ function PreviewConfirmPanel({
   );
 
   return (
-    <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Preview and confirm AI estimate">
+    <section
+      ref={panelRef}
+      tabIndex={-1}
+      className="card panel-focus"
+      style={{ padding: 16, marginTop: 16, scrollMarginTop: 12 }}
+      aria-label="Preview and confirm AI estimate"
+    >
       <h2 style={{ marginTop: 0, fontSize: 17 }}>Preview &amp; Confirm</h2>
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
         Search: {searchBadgeText(preview.searchStatus)}
@@ -1769,7 +2079,7 @@ function PreviewConfirmPanel({
                 <input value={item.unit} onChange={(e) => onChangeItem(i, { unit: e.target.value })} />,
               )}
             </div>
-            <button type="button" onClick={() => onRemoveItem(i)}>
+            <button type="button" className="btn btn-destructive" onClick={() => onRemoveItem(i)}>
               Remove item {i + 1}
             </button>
           </div>
@@ -1781,37 +2091,45 @@ function PreviewConfirmPanel({
         </p>
       ) : null}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-        <button type="button" onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
         {preview.mode === "photo" ? (
-          <button type="button" onClick={onRetake}>
+          <button type="button" className="btn btn-secondary" onClick={onRetake}>
             Retake photo
           </button>
         ) : null}
         {effectivePantryCandidate ? (
           <button
             type="button"
-            disabled={missingRequired}
+            className="btn btn-secondary"
+            disabled={missingRequired || pantrySaving}
+            aria-busy={pantrySaving ? "true" : undefined}
             onClick={async () => {
-              if (!effectivePantryCandidate || missingRequired) return;
+              if (!effectivePantryCandidate || missingRequired || pantrySavingRef.current) return;
+              pantrySavingRef.current = true;
+              setPantrySaving(true);
               setPantryMsg(null);
               try {
                 await onSavePantry(effectivePantryCandidate);
                 setPantryMsg("Saved to Favorites/Pantry.");
               } catch {
                 setPantryMsg("Could not save to Favorites/Pantry.");
+              } finally {
+                pantrySavingRef.current = false;
+                setPantrySaving(false);
               }
             }}
           >
-            Save to Favorites/Pantry
+            {pantrySaving ? <><Spinner />Saving…</> : "Save to Favorites/Pantry"}
           </button>
         ) : null}
         <button
           type="button"
+          className="btn btn-primary"
           onClick={onConfirm}
-          disabled={missingRequired}
-          style={{ padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+          disabled={missingRequired || confirming}
+          aria-busy={confirming ? "true" : undefined}
         >
-          Confirm &amp; Save
+          {confirming ? <><Spinner />Saving…</> : "Confirm & Save"}
         </button>
       </div>
       {pantryMsg ? <p role="status">{pantryMsg}</p> : null}
@@ -1824,22 +2142,48 @@ function FavoritesPanel({
   error,
   date,
   onChanged,
+  onRelog,
 }: {
   data: FavoritesData | null;
   error: string | null;
   date: string;
   onChanged: () => Promise<void>;
+  onRelog: (entries: DayView["entries"]) => void;
 }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [gramsById, setGramsById] = useState<Record<string, string>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const busyRef = useRef(false);
 
-  async function runAction(fn: () => Promise<unknown>) {
+  async function runAction(key: string, fn: () => Promise<unknown>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusyKey(key);
     setActionError(null);
     try {
       await fn();
       await onChanged();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not complete that action.");
+    } finally {
+      busyRef.current = false;
+      setBusyKey(null);
+    }
+  }
+
+  async function runRelog(key: string, fn: () => Promise<DayView["entries"]>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusyKey(key);
+    setActionError(null);
+    try {
+      const entries = await fn();
+      onRelog(entries);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not complete that action.");
+    } finally {
+      busyRef.current = false;
+      setBusyKey(null);
     }
   }
 
@@ -1847,7 +2191,7 @@ function FavoritesPanel({
     <section className="card" style={{ padding: 16, marginTop: 12, display: "grid", gap: 12 }}>
       <h2 style={{ marginTop: 0, fontSize: 17 }}>Favorites &amp; Recent</h2>
       {error || actionError ? (
-        <p role="alert" style={{ color: "#cf222e", margin: 0 }}>
+        <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>
           {actionError ?? error}
         </p>
       ) : null}
@@ -1884,21 +2228,29 @@ function FavoritesPanel({
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       <button
                         type="button"
+                        className="btn btn-primary"
+                        disabled={busyKey === `${item.id}-relog`}
+                        aria-busy={busyKey === `${item.id}-relog` ? "true" : undefined}
                         onClick={() =>
-                          void runAction(async () => {
+                          void runRelog(`${item.id}-relog`, async () => {
                             const raw = (gramsById[item.id] ?? "").trim();
                             const opts = raw ? { grams: Number(raw) } : {};
-                            await relogPantryItem(item.id, date, opts);
+                            return await relogPantryItem(item.id, date, opts);
                           })
                         }
                       >
-                        Re-log
+                        {busyKey === `${item.id}-relog` ? <><Spinner />Re-logging…</> : "Re-log"}
                       </button>
                       <button
                         type="button"
-                        onClick={() => void runAction(() => deletePantryItemAction(item.id))}
+                        className="btn btn-destructive"
+                        disabled={busyKey === `${item.id}-remove`}
+                        aria-busy={busyKey === `${item.id}-remove` ? "true" : undefined}
+                        onClick={() =>
+                          void runAction(`${item.id}-remove`, () => deletePantryItemAction(item.id))
+                        }
                       >
-                        Remove from Pantry
+                        {busyKey === `${item.id}-remove` ? <><Spinner />Removing…</> : "Remove from Pantry"}
                       </button>
                     </div>
                   </li>
@@ -1928,14 +2280,27 @@ function FavoritesPanel({
                         {r1(protein)}g · C {r1(carbs)}g · F {r1(fat)}g
                       </span>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <button type="button" onClick={() => void runAction(() => relogFavoriteMeal(fav.id, date))}>
-                          Re-log
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busyKey === `${fav.id}-relog`}
+                          aria-busy={busyKey === `${fav.id}-relog` ? "true" : undefined}
+                          onClick={() =>
+                            void runRelog(`${fav.id}-relog`, () => relogFavoriteMeal(fav.id, date))
+                          }
+                        >
+                          {busyKey === `${fav.id}-relog` ? <><Spinner />Re-logging…</> : "Re-log"}
                         </button>
                         <button
                           type="button"
-                          onClick={() => void runAction(() => deleteFavoriteMealAction(fav.id))}
+                          className="btn btn-destructive"
+                          disabled={busyKey === `${fav.id}-remove`}
+                          aria-busy={busyKey === `${fav.id}-remove` ? "true" : undefined}
+                          onClick={() =>
+                            void runAction(`${fav.id}-remove`, () => deleteFavoriteMealAction(fav.id))
+                          }
                         >
-                          Remove from Favorites
+                          {busyKey === `${fav.id}-remove` ? <><Spinner />Removing…</> : "Remove from Favorites"}
                         </button>
                       </div>
                     </li>
@@ -1960,13 +2325,24 @@ function FavoritesPanel({
                       {r1(recent.totalCarbsG)}g · F {r1(recent.totalFatG)}g
                     </span>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      <button type="button" onClick={() => void runAction(() => relogRecentMeal(recent, date))}>
-                        Re-log
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busyKey === `${recent.key}-relog`}
+                        aria-busy={busyKey === `${recent.key}-relog` ? "true" : undefined}
+                        onClick={() =>
+                          void runRelog(`${recent.key}-relog`, () => relogRecentMeal(recent, date))
+                        }
+                      >
+                        {busyKey === `${recent.key}-relog` ? <><Spinner />Re-logging…</> : "Re-log"}
                       </button>
                       <button
                         type="button"
+                        className="btn btn-secondary"
+                        disabled={busyKey === `${recent.key}-save`}
+                        aria-busy={busyKey === `${recent.key}-save` ? "true" : undefined}
                         onClick={() =>
-                          void runAction(() =>
+                          void runAction(`${recent.key}-save`, () =>
                             saveFavoriteMealAction({
                               name: recent.name,
                               items: recent.items.map((it) => ({
@@ -1984,7 +2360,7 @@ function FavoritesPanel({
                           )
                         }
                       >
-                        Save to Favorites
+                        {busyKey === `${recent.key}-save` ? <><Spinner />Saving…</> : "Save to Favorites"}
                       </button>
                     </div>
                   </li>
@@ -2061,22 +2437,22 @@ function HistoryTrendsSection({
   return (
     <section className="card" style={{ padding: 16, marginTop: 16, display: "grid", gap: 12 }}>
       <h2 style={{ marginTop: 0, fontSize: 17 }}>History &amp; Trends</h2>
-      {error ? <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{error}</p> : null}
+      {error ? <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{error}</p> : null}
 
       <div style={{ display: "flex", gap: 8 }}>
         <button
           type="button"
+          className="btn btn-segmented"
           aria-pressed={windowDays === 7}
           onClick={() => setWindowDays(7)}
-          style={{ fontWeight: windowDays === 7 ? 700 : undefined }}
         >
           7 days
         </button>
         <button
           type="button"
+          className="btn btn-segmented"
           aria-pressed={windowDays === 30}
           onClick={() => setWindowDays(30)}
-          style={{ fontWeight: windowDays === 30 ? 700 : undefined }}
         >
           30 days
         </button>
@@ -2108,7 +2484,7 @@ function HistoryTrendsSection({
                 y={baseline - h}
                 width={barW}
                 height={h}
-                fill="#2da44e"
+                fill="var(--accent)"
                 rx="1"
               />
             </g>
@@ -2145,9 +2521,9 @@ function HistoryTrendsSection({
           <input value={weightNote} onChange={(e) => setWeightNote(e.target.value)} />
         </label>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
-          <button type="button" onClick={() => void submitWeight()}>Log weight</button>
+          <button type="button" className="btn btn-primary" onClick={() => void submitWeight()}>Log weight</button>
         </div>
-        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 8 }}>
+        <label className="check-label" style={{ marginTop: 8 }}>
           <input
             type="checkbox"
             checked={autoRecalc}
@@ -2161,10 +2537,10 @@ function HistoryTrendsSection({
                   setWeightError(err instanceof Error ? err.message : "Could not save auto-recalc setting.");
                 });
             }}
-          />{" "}
+          />
           Auto-recalculate TDEE on weight check-in
         </label>
-        {weightError ? <p role="alert" style={{ color: "#cf222e", margin: "6px 0 0" }}>{weightError}</p> : null}
+        {weightError ? <p role="alert" style={{ color: "var(--danger)", margin: "6px 0 0" }}>{weightError}</p> : null}
 
         <svg
           role="img"
@@ -2173,10 +2549,10 @@ function HistoryTrendsSection({
           style={{ width: "100%", height: 80, marginTop: 10 }}
         >
           {weightPoints.length > 1 ? (
-            <polyline points={trendLine} fill="none" stroke="#2da44e" strokeWidth="2" />
+            <polyline points={trendLine} fill="none" stroke="var(--accent)" strokeWidth="2" />
           ) : null}
           {weightPoints.map((p, i) => (
-            <circle key={p.id} cx={wx(i)} cy={wy(p.weightKg)} r="3" fill="#2da44e" />
+            <circle key={p.id} cx={wx(i)} cy={wy(p.weightKg)} r="3" fill="var(--accent)" />
           ))}
         </svg>
 
@@ -2192,6 +2568,7 @@ function HistoryTrendsSection({
                 </span>
                 <button
                   type="button"
+                  className="btn btn-destructive"
                   onClick={() => {
                     void deleteWeightCheckInAction(w.id).then(() => onChanged());
                   }}
@@ -2205,18 +2582,10 @@ function HistoryTrendsSection({
       </div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-        <a
-          href="/api/export?format=csv"
-          download
-          style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", color: "var(--fg)", textDecoration: "none" }}
-        >
+        <a href="/api/export?format=csv" download className="btn btn-secondary">
           Export CSV
         </a>
-        <a
-          href="/api/export?format=json"
-          download
-          style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", color: "var(--fg)", textDecoration: "none" }}
-        >
+        <a href="/api/export?format=json" download className="btn btn-secondary">
           Export JSON
         </a>
       </div>
@@ -2241,6 +2610,39 @@ function MacroBar({ label, value, goal }: { label: string; value: number; goal: 
 
 type Entry = DayView["entries"][number];
 
+function GroupSaveButton({ onSave }: { onSave: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  return (
+    <span style={{ display: "inline-grid", gap: 6 }}>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={busy}
+        aria-busy={busy ? "true" : undefined}
+        onClick={async () => {
+          if (busyRef.current) return;
+          busyRef.current = true;
+          setBusy(true);
+          setError(null);
+          try {
+            await onSave();
+          } catch {
+            setError("Could not save that meal to Favorites. Please try again.");
+          } finally {
+            busyRef.current = false;
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? <><Spinner />Saving…</> : "Save to Favorites"}
+      </button>
+      {error ? <span role="alert" style={{ color: "var(--danger)", fontSize: 13 }}>{error}</span> : null}
+    </span>
+  );
+}
+
 function EntryRow({
   entry,
   onChanged,
@@ -2251,12 +2653,15 @@ function EntryRow({
 }: {
   entry: Entry;
   onChanged: () => Promise<void>;
-  onDelete: () => void;
+  onDelete: () => Promise<void>;
   onCorrect?: () => void;
   onSaveFavorite?: () => Promise<void>;
   nested?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [busyActions, setBusyActions] = useState<Record<string, boolean>>({});
+  const busyRefs = useRef<Record<string, boolean>>({});
   const [gramsDraft, setGramsDraft] = useState<{ forGrams: number | null; value: string } | null>(null);
   const [editGrams, setEditGrams] = useState<string>(entry.grams ? String(entry.grams) : "");
   const [name, setName] = useState(entry.name);
@@ -2282,28 +2687,88 @@ function EntryRow({
     setCarbsG(String(entry.carbsG));
     setFatG(String(entry.fatG));
     setEditGrams(entry.grams ? String(entry.grams) : "");
+    setEditError(null);
     setEditing(true);
   }
 
-  async function saveEdit() {
-    await editEntry(entry.id, {
-      name,
-      kcal: Number(kcal),
-      proteinG: Number(proteinG),
-      carbsG: Number(carbsG),
-      fatG: Number(fatG),
-      grams: entry.grams ? Number(editGrams || entry.grams) : entry.grams,
-      quantity: entry.quantity,
-      unit: entry.unit,
+  function startBusy(action: string): boolean {
+    if (busyRefs.current[action]) return false;
+    busyRefs.current[action] = true;
+    setBusyActions((prev) => ({ ...prev, [action]: true }));
+    return true;
+  }
+
+  function finishBusy(action: string) {
+    busyRefs.current[action] = false;
+    setBusyActions((prev) => {
+      const next = { ...prev };
+      delete next[action];
+      return next;
     });
-    setGramsDraft(null);
-    setEditing(false);
-    await onChanged();
+  }
+
+  async function saveEdit() {
+    setEditError(null);
+    if (!name.trim() || !kcal.trim() || !Number.isFinite(Number(kcal)) || Number(kcal) < 0) {
+      setEditError("Each item needs a name and calories.");
+      return;
+    }
+    if (!startBusy("edit")) return;
+    try {
+      await editEntry(entry.id, {
+        name: name.trim(),
+        kcal: Number(kcal),
+        proteinG: Number(proteinG || 0),
+        carbsG: Number(carbsG || 0),
+        fatG: Number(fatG || 0),
+        grams: entry.grams ? Number(editGrams || entry.grams) : entry.grams,
+        quantity: entry.quantity,
+        unit: entry.unit,
+      });
+      setGramsDraft(null);
+      setEditing(false);
+      setEditError(null);
+      await onChanged();
+    } catch {
+      setEditError("Could not save that entry. Your changes were kept — please try again.");
+    } finally {
+      finishBusy("edit");
+    }
+  }
+
+  async function handleDelete() {
+    if (!startBusy("delete")) return;
+    try {
+      await onDelete();
+    } finally {
+      finishBusy("delete");
+    }
+  }
+
+  async function handleSaveFavorite() {
+    if (!onSaveFavorite) return;
+    if (!startBusy("save")) return;
+    try {
+      await onSaveFavorite();
+    } finally {
+      finishBusy("save");
+    }
+  }
+
+  async function handleScale(fn: () => Promise<void>) {
+    if (!startBusy("scale")) return;
+    try {
+      await fn();
+      setGramsDraft(null);
+      await onChanged();
+    } finally {
+      finishBusy("scale");
+    }
   }
 
   const body = (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <strong>{entry.name}</strong>
         <span>
           {r0(entry.kcal)} kcal · P {r1(entry.proteinG)}g · C {r1(entry.carbsG)}g · F {r1(entry.fatG)}g
@@ -2317,7 +2782,7 @@ function EntryRow({
       {editing ? (
         <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
           <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
             <input aria-label="Calories kcal" type="number" value={kcal} onChange={(e) => setKcal(e.target.value)} />
             <input aria-label="Protein g" type="number" value={proteinG} onChange={(e) => setProteinG(e.target.value)} />
             <input aria-label="Carbs g" type="number" value={carbsG} onChange={(e) => setCarbsG(e.target.value)} />
@@ -2326,20 +2791,35 @@ function EntryRow({
           {entry.grams ? (
             <input aria-label="Grams" type="number" value={editGrams} onChange={(e) => setEditGrams(e.target.value)} />
           ) : null}
-          <div style={{ display: "flex", gap: 6 }}>
-            <button onClick={() => void saveEdit()}>Save</button>
-            <button onClick={() => setEditing(false)}>Cancel</button>
+          {editError ? <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{editError}</p> : null}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busyActions.edit}
+              aria-busy={busyActions.edit ? "true" : undefined}
+              onClick={() => void saveEdit()}
+            >
+              {busyActions.edit ? <><Spinner />Saving…</> : "Save"}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => { setEditError(null); setEditing(false); }}>Cancel</button>
           </div>
         </div>
       ) : (
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <button onClick={openEdit}>Edit</button>
+          <button type="button" className="btn btn-secondary" onClick={openEdit}>Edit</button>
           {onCorrect ? (
-            <button type="button" onClick={onCorrect}>Correct with AI</button>
+            <button type="button" className="btn btn-secondary" onClick={onCorrect}>Correct with AI</button>
           ) : null}
           {onSaveFavorite ? (
-            <button type="button" onClick={() => void onSaveFavorite()}>
-              Save to Favorites
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busyActions.save}
+              aria-busy={busyActions.save ? "true" : undefined}
+              onClick={() => void handleSaveFavorite()}
+            >
+              {busyActions.save ? <><Spinner />Saving…</> : "Save to Favorites"}
             </button>
           ) : null}
           {entry.grams ? (
@@ -2353,31 +2833,44 @@ function EntryRow({
               />
               g
               <button
-                onClick={async () => {
+                type="button"
+                className="btn btn-secondary"
+                disabled={busyActions.scale}
+                aria-busy={busyActions.scale ? "true" : undefined}
+                onClick={() => void handleScale(async () => {
                   await scaleEntryByGrams(entry.id, Number(scaleGrams));
-                  setGramsDraft(null);
-                  await onChanged();
-                }}
+                })}
               >
-                Scale
+                {busyActions.scale ? <><Spinner />Scaling…</> : "Scale"}
               </button>
             </span>
           ) : (
-            <span style={{ display: "flex", gap: 4 }}>
+            <span style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
               {[0.5, 1.5, 2].map((m) => (
                 <button
                   key={m}
-                  onClick={async () => {
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busyActions.scale}
+                  aria-busy={busyActions.scale ? "true" : undefined}
+                  onClick={() => void handleScale(async () => {
                     await scaleEntryByMultiplier(entry.id, m);
-                    await onChanged();
-                  }}
+                  })}
                 >
                   {m}×
                 </button>
               ))}
             </span>
           )}
-          <button onClick={onDelete}>Delete</button>
+          <button
+            type="button"
+            className="btn btn-destructive"
+            disabled={busyActions.delete}
+            aria-busy={busyActions.delete ? "true" : undefined}
+            onClick={() => void handleDelete()}
+          >
+            {busyActions.delete ? <><Spinner />Deleting…</> : "Delete"}
+          </button>
         </div>
       )}
     </>
@@ -2407,11 +2900,13 @@ const blankItem = (): ManualItem => ({
 
 function ManualEntryForm({
   date,
-  onSaved,
+  onAdded,
+  onAnnounce,
   prefill,
 }: {
   date: string;
-  onSaved: () => Promise<void>;
+  onAdded: (entries: DayView["entries"]) => void;
+  onAnnounce: (message: string) => void;
   prefill?: { nonce: number; values: Record<string, unknown> } | null;
 }) {
   // "Enter manually" after an AI failure prefills (never saves) the form
@@ -2436,6 +2931,8 @@ function ManualEntryForm({
   };
   const [items, setItems] = useState<ManualItem[]>(() => [initialItem()]);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   function setItem(i: number, patch: Partial<ManualItem>) {
     setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
@@ -2443,10 +2940,24 @@ function ManualEntryForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
     setError(null);
-    const filled = items.filter((it) => it.name.trim() || it.kcal);
-    if (filled.length === 0 || filled.some((it) => !it.name.trim() || !(Number(it.kcal) >= 0))) {
-      setError("Each item needs a name and calories.");
+    const filled = items.filter((it) =>
+      [it.name, it.kcal, it.proteinG, it.carbsG, it.fatG, it.grams, it.quantity, it.unit].some((v) => v.trim()),
+    );
+    const invalid = filled.some((it) => {
+      if (!it.name.trim() || !it.kcal.trim()) return true;
+      const kcal = Number(it.kcal);
+      if (!Number.isFinite(kcal) || kcal < 0) return true;
+      return [it.proteinG, it.carbsG, it.fatG, it.grams, it.quantity].some((raw) => {
+        if (!raw.trim()) return false;
+        const n = Number(raw);
+        return !Number.isFinite(n) || n < 0;
+      });
+    });
+    if (filled.length === 0 || invalid) {
+      setError("Each item needs a name and calories (non-negative numbers).");
+      onAnnounce("Could not add entry: each item needs a name and calories.");
       return;
     }
     const inputs = filled.map((it) => ({
@@ -2461,11 +2972,23 @@ function ManualEntryForm({
       unit: it.unit || null,
       groupId: null,
     }));
-    // >1 item in one submission creates a grouped card (AC-17).
-    if (inputs.length > 1) await addManualEntries(inputs);
-    else await addManualEntry(inputs[0]);
-    setItems([blankItem()]);
-    await onSaved();
+    busyRef.current = true;
+    setBusy(true);
+    onAnnounce("Adding entry…");
+    try {
+      // >1 item in one submission creates a grouped card (AC-17).
+      const saved =
+        inputs.length > 1 ? await addManualEntries(inputs) : [await addManualEntry(inputs[0])];
+      setItems([blankItem()]);
+      onAdded(saved);
+      onAnnounce("Entry saved.");
+    } catch {
+      setError("Could not save that entry. Your input was kept — please try again.");
+      onAnnounce("Could not add entry. Please try again.");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
 
   const field = (label: string, el: React.ReactNode) => (
@@ -2487,10 +3010,10 @@ function ManualEntryForm({
           <div key={i} style={{ display: "grid", gap: 8, borderTop: i > 0 ? "1px solid var(--border)" : undefined, paddingTop: i > 0 ? 10 : 0 }}>
             {field(
               i === 0 ? "Name" : `Item ${i + 1} name`,
-              <input value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} required={i === 0} />
+              <input value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} />
             )}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              {field(i === 0 ? "Calories (kcal)" : `Item ${i + 1} calories (kcal)`, <input type="number" step="any" min="0" value={it.kcal} onChange={(e) => setItem(i, { kcal: e.target.value })} required={i === 0} />)}
+              {field(i === 0 ? "Calories (kcal)" : `Item ${i + 1} calories (kcal)`, <input type="number" step="any" min="0" value={it.kcal} onChange={(e) => setItem(i, { kcal: e.target.value })} />)}
               {field(i === 0 ? "Protein (g)" : `Item ${i + 1} protein (g)`, <input type="number" step="any" min="0" value={it.proteinG} onChange={(e) => setItem(i, { proteinG: e.target.value })} />)}
               {field(i === 0 ? "Carbs (g)" : `Item ${i + 1} carbs (g)`, <input type="number" step="any" min="0" value={it.carbsG} onChange={(e) => setItem(i, { carbsG: e.target.value })} />)}
               {field(i === 0 ? "Fat (g)" : `Item ${i + 1} fat (g)`, <input type="number" step="any" min="0" value={it.fatG} onChange={(e) => setItem(i, { fatG: e.target.value })} />)}
@@ -2499,18 +3022,27 @@ function ManualEntryForm({
               {i === 0 ? field("Unit (e.g. egg)", <input value={it.unit} onChange={(e) => setItem(i, { unit: e.target.value })} />) : null}
             </div>
             {items.length > 1 ? (
-              <button type="button" onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== i))}>
+              <button
+                type="button"
+                className="btn btn-destructive"
+                onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== i))}
+              >
                 Remove item {i + 1}
               </button>
             ) : null}
           </div>
         ))}
-        <button type="button" onClick={() => setItems((prev) => [...prev, blankItem()])}>
+        <button type="button" className="btn btn-secondary" onClick={() => setItems((prev) => [...prev, blankItem()])}>
           Add another item
         </button>
-        {error ? <p role="alert" style={{ color: "#cf222e" }}>{error}</p> : null}
-        <button type="submit" style={{ padding: "12px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}>
-          Add entry
+        {error ? <p role="alert" style={{ color: "var(--danger)" }}>{error}</p> : null}
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={busy}
+          aria-busy={busy ? "true" : undefined}
+        >
+          {busy ? <><Spinner />Adding…</> : "Add entry"}
         </button>
       </form>
     </section>
@@ -2595,10 +3127,15 @@ function TdeeCalculator({
         </label>
         <label>Body fat % (optional)<input style={inp} type="number" step="any" value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} /></label>
       </div>
-      <button onClick={compute} style={{ marginTop: 12, padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}>
+      <button
+        type="button"
+        className="btn btn-primary"
+        onClick={compute}
+        style={{ marginTop: 12 }}
+      >
         Calculate
       </button>
-      {calcError ? <p role="alert" style={{ color: "#cf222e" }}>{calcError}</p> : null}
+      {calcError ? <p role="alert" style={{ color: "var(--danger)" }}>{calcError}</p> : null}
       {notice ? <p role="status">{notice}</p> : null}
       {result ? (
         <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
@@ -2617,19 +3154,19 @@ function TdeeCalculator({
                 const s = result.tabs[tab].splits[split];
                 const label = split === "moderateCarb" ? "Moderate Carb 30/35/35" : split === "lowerCarb" ? "Lower Carb 40/40/20" : "Higher Carb 30/20/50";
                 return (
-                  <div key={split} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                  <div key={split} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
                     <span style={{ fontSize: 14 }}>{label}: P {r1(s.proteinG)}g · C {r1(s.carbsG)}g · F {r1(s.fatG)}g</span>
-                    <button onClick={() => void setGoal({ tab, split })}>Set as my daily goal</button>
+                    <button type="button" className="btn btn-secondary" onClick={() => void setGoal({ tab, split })}>Set as my daily goal</button>
                   </div>
                 );
               })}
             </div>
           ))}
-          <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "end", flexWrap: "wrap" }}>
             <label>Custom offset (kcal)
               <input style={inp} type="number" value={customOffset} onChange={(e) => setCustomOffset(e.target.value)} />
             </label>
-            <button onClick={() => void setGoal({ customOffsetKcal: Number(customOffset || 0) })}>Set custom goal</button>
+            <button type="button" className="btn btn-secondary" onClick={() => void setGoal({ customOffsetKcal: Number(customOffset || 0) })}>Set custom goal</button>
           </div>
         </div>
       ) : null}
@@ -2642,6 +3179,8 @@ function TdeeCalculator({
         <label>Fat (g)<input style={inp} type="number" value={ovF} onChange={(e) => setOvF(e.target.value)} /></label>
       </div>
       <button
+        type="button"
+        className="btn btn-primary"
         style={{ marginTop: 10 }}
         onClick={async () => {
           await onOverride({ kcal: Number(ovKcal), proteinG: Number(ovP), carbsG: Number(ovC), fatG: Number(ovF) });
@@ -2741,6 +3280,8 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
           </p>
         ) : null}
         <button
+          type="button"
+          className="btn btn-primary"
           onClick={async () => {
             await saveAiSettings({
               primaryProvider: aiProvider,
@@ -2779,6 +3320,8 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
         <input type="password" placeholder="New passcode (6+ characters)" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />
         {pwMsg ? <p role="status">{pwMsg}</p> : null}
         <button
+          type="button"
+          className="btn btn-secondary"
           onClick={async () => {
             const res = await changePasscode(currentPw, newPw);
             setPwMsg(res.ok ? "Passcode changed. Sign in again with the new passcode." : res.error ?? "Could not change passcode.");
@@ -2795,7 +3338,9 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
       </div>
 
       <button
-        style={{ marginTop: 16, padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
+        type="button"
+        className="btn btn-primary"
+        style={{ marginTop: 16 }}
         onClick={async () => {
           await saveFoodDefaults({ meatVegDefault: meatVeg, riceDefault: rice, extraRules: extra });
           setSavedMsg("Settings saved.");

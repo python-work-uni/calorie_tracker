@@ -183,6 +183,39 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
   pressed/busy/feedback states in Firefox Android, Chrome and Brave per
   `RELEASE_CHECKLIST.md`; never recorded as passed here.
 
+### Phase 6 implementation evidence (2026-12-24, `/implement`)
+
+Implemented P6-T1–P6-T4 without modifying `tests/phase6-controls.test.mjs` or
+`e2e/phase6.spec.ts`. Changed files: `src/app/globals.css` (shared `.btn` /
+`.btn-primary` / `.btn-secondary` / `.btn-ghost` / `.btn-destructive` /
+`.btn-segmented` control system, pressed/focus/disabled/busy/selected states,
+reduced-motion override, 44px form controls and check labels, `.spinner`,
+`.toast` above `--composer-height`), `src/app/Dashboard.tsx` (shared classes
+on every button/link, idle→busy→error states with in-flight refs for
+Estimate/Confirm/Add/Re-log/Correct/photo/barcode/voice/delete/undo/save,
+inline `role=alert` validation preserving inputs, disabled empty Estimate,
+polite aria-live status region, scroll/focus to Preview & Confirm and Correct
+with AI, dynamic composer height for the Undo toast, local day updates from
+write responses so single-request writes do not trigger refresh actions),
+and `src/app/actions.ts` (ignore future-dated weight check-ins when deciding
+whether today's check-in should auto-recalculate the goal, keeping
+cross-timezone P4-AC-3 green).
+
+Validation commands and results:
+
+- `npm run gate` (lint + typecheck + 130/130 unit tests including
+  `tests/phase6-controls.test.mjs` + production build): PASS.
+- `npm run test:e2e` (all 6 Playwright projects, 49 tests; 39 Phase 1–5,
+  10 Phase 6): 49/49 PASS.
+- `npm run audit:secrets`: PASS (128 files scanned; `.next/static` scanned).
+- `npm run test:perf`: PASS (all approved U5 budgets met offline on production
+  build).
+- `! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY|APP_PASSCODE_HASH" .next/static/`:
+  clean (exit 0).
+- Deferred manual checks (not run here): physical S26 Plus / real-browser
+  spot-check of pressed/busy/focus/feedback states and live/cloud checks per
+  `RELEASE_CHECKLIST.md`.
+
 ## Phase 7 tasks (planned 2026-12-23)
 
 - [ ] **P7-T1 Server-render the initial dashboard** (P7-AC-1): load the
