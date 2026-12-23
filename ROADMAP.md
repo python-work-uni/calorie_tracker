@@ -397,10 +397,14 @@ instead of save + two reloads; new rows appear optimistically.
   optimistic failure-rollback tests; `npm run gate`, `test:e2e`,
   `audit:secrets`, `test:perf`.
 
-## Phase 8: Bounded history queries and safe date navigation
+## Phase 8: Bounded history queries and safe date navigation [DONE]
 
-Status: Planned 2026-12-23 (tasks P8-T1–P8-T3 in `TASKS.md`, criteria
-P8-AC-1..P8-AC-5 in `SPEC.md`). Depends on Phase 7 Verify PASS.
+Status: **Completed** — verified `PASS` at commit `8964f8f` (2026-12-24;
+verification report: `.pipeline/verify-8964f8f.md`; 0 open findings).
+Verified P8-AC-1..P8-AC-5; P8-T1–P8-T3 implemented and marked complete in
+`TASKS.md` from that verified evidence. Three non-blocking advisories are
+recorded in the verification report. Manual physical-device/live-cloud checks
+remain user-executed and are not recorded as passed.
 
 ### Outcome
 

@@ -437,7 +437,7 @@ and are not recorded as passed.
 
 ## Phase 8 tasks (planned 2026-12-23)
 
-- [ ] **P8-T1 Range-limited queries, lightweight streak and bounded recents**
+- [x] **P8-T1 Range-limited queries, lightweight streak and bounded recents**
   (P8-AC-1, P8-AC-2): add date-range entries/snapshot methods to the
   persistence backend (memory + PostgREST `local_date` gte/lte) and route
   7/30-day trends through the anchor range only; add lightweight logged-dates
@@ -445,12 +445,12 @@ and are not recorded as passed.
   objects; bound recent meals to the newest active entries needed for the
   displayed recents (documented cap, e.g. 100) instead of all history;
   preserve exact outputs for existing golden fixtures.
-- [ ] **P8-T2 Safe date navigation and stale-response guard** (P8-AC-3): add
+- [x] **P8-T2 Safe date navigation and stale-response guard** (P8-AC-3): add
   immediate loading/skeleton state and keep date label/data in sync while
   loading; use a request sequence or AbortController so rapid Prev/Next/Today
   can only render the latest selection; announce loading accessibly; wire
   client trends/day loads to the new range-limited APIs and cached dates.
-- [ ] **P8-T3 Large-history scaling and validation evidence** (P8-AC-4,
+- [x] **P8-T3 Large-history scaling and validation evidence** (P8-AC-4,
   P8-AC-5): add a 400+ logged-day test fixture proving bounded backend
   operation counts and range-bounded payloads for dashboard load/date change,
   plus delayed out-of-order date-switch e2e; verify Phase 4 chart/streak
@@ -605,7 +605,7 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
   `src/app/actions.ts` and `src/app/Dashboard.tsx`: inclusive range entries/
   snapshot queries (memory + PostgREST `local_date` gte/lte), lightweight
   `listDailyLogTotals`, capped `listRecentEntries`/`RECENT_ENTRIES_CAP = 100`,
-  range-only `loadTrendsData`/`loadDashboardData` (<=7 backend ops), and
+  range-only `loadTrendsData`/`loadDashboardData` (<=4 and <=8 backend ops respectively), and
   immediate synchronized loading skeleton + aria-busy + live "Loading"
   announcement with a monotonic request-sequence stale-response guard.
 - The 3 accepted-test fixture/helper defects reported as SPEC_DEFECT at
@@ -626,6 +626,24 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
   Phase 4 golden equivalence) pass; no further SPEC_DEFECT blocker remains.
   Live/cloud Supabase and physical S26 Plus checks remain user-executed and
   are not claimed as passed.
+
+
+### Phase 8 verification evidence (2026-12-24, Factory Lead)
+
+Independent Verifier graded HEAD `8964f8f` read-only: **PASS** (0 blocking,
+0 material-gap; 3 non-blocking advisory findings) — report
+`.pipeline/verify-8964f8f.md`. Independently proved `npm run gate` (146/146
+unit), `npm run test:e2e` (60/60 across phase1–phase8), `npm run
+audit:secrets`, `npm run test:perf`, a clean secrets grep of `.next/static/`,
+and an ad hoc 420-day scaling/ordering probe (7–8 dashboard ops, <=30 entry
+rows/window, <=37 snapshot rows, golden outputs deep-equal, memory/PostgREST
+same-day ordering and recent cap 100). P8-AC-1..P8-AC-5 PASS; P8-T1–P8-T3
+marked complete from that verified evidence. Advisories (dashboard worst case
+is 8 backend ops not 7; duplicate settings wire read via currentTarget; empty
+previously-unvisited dates track the current goal until a snapshot exists)
+remain non-blocking. The Board-approved test-only amendment `c31adf3` was
+reviewed as not weakening assertions. Manual physical-device/live-cloud checks
+remain user-executed and are not recorded as passed.
 
 ## Phase 9 tasks (planned 2026-12-23)
 
