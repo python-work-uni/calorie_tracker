@@ -647,7 +647,7 @@ remain user-executed and are not recorded as passed.
 
 ## Phase 9 tasks (planned 2026-12-23)
 
-- [ ] **P9-T1 Daily-flow layout, collapsible panels and bottom-bar hierarchy**
+- [x] **P9-T1 Daily-flow layout, collapsible panels and bottom-bar hierarchy**
   (P9-AC-1, P9-AC-2): place today's entries section directly after the
   calorie hero/macros; make History & Trends, TDEE calculator and Settings
   collapsed-by-default accessible disclosures (`aria-expanded`, keyboard
@@ -655,7 +655,7 @@ remain user-executed and are not recorded as passed.
   non-wrapping row at 360/412px (Manual secondary link, Estimate primary,
   Photo/Barcode/Voice secondary, >=44px targets, no overflow); ensure page
   padding accounts for composer height.
-- [ ] **P9-T2 Selected controls, added-entry feedback, toast and accessibility
+- [x] **P9-T2 Selected controls, added-entry feedback, toast and accessibility
   sweep** (P9-AC-3, P9-AC-4, P9-AC-5, P9-AC-6): replace 7/30-day and
   Label/Meal-photo toggles with filled segmented pills exposing selected
   state/aria-pressed or radio semantics and keyboard support; add brief
@@ -865,6 +865,23 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
 - Deferred manual validations `P9-MV-1`..`P9-MV-4` remain user-executed and are
   **not** recorded as passed; phase-completion marking in TASKS.md/ROADMAP.md
   is left for Factory Lead after Independent Verifier PASS.
+
+
+### Phase 9 verification evidence (2026-12-24, Factory Lead)
+
+Independent Verifier graded HEAD `f91ecce` read-only: **PASS** (0 blocking,
+0 material-gap; 2 non-blocking advisory notes) — report
+`.pipeline/verify-f91ecce.md`. Independently proved `npm run gate` (148/148
+unit/structural tests, build OK), `npm run test:e2e` (69/69 across
+phase1–phase9, including 9/9 phase9), `npm run audit:secrets`, `npm run
+test:perf`, and a clean secrets grep of `.next/static/`. Acceptance tests
+(`e2e/phase9.spec.ts`, `tests/phase9-layout-controls.test.mjs`) were unchanged
+by implementation; prior-phase e2e edits were reviewed as disclosure-expansion
+helpers only with no assertions weakened. P9-AC-1..P9-AC-6 PASS; P9-T1–P9-T2
+marked complete from that verified evidence. Deferred user-executed checks
+(`P9-MV-1`..`P9-MV-4`: physical S26 Plus, real cross-browser/theme, screen
+reader, live/cloud) remain not recorded as passed. This completion marking is
+the only advisory item.
 
 ## Phase 10 tasks (planned 2026-12-23)
 

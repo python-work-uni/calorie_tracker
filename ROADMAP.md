@@ -441,10 +441,13 @@ or out-of-order results.
   delayed out-of-order e2e date switching; full `npm run gate` + e2e +
   `audit:secrets` + `test:perf`.
 
-## Phase 9: Daily flow layout and accessible controls
+## Phase 9: Daily flow layout and accessible controls [DONE]
 
-Status: Planned 2026-12-23 (tasks P9-T1–P9-T2 in `TASKS.md`, criteria
-P9-AC-1..P9-AC-6 in `SPEC.md`). Depends on Phase 8 Verify PASS.
+Status: **Completed** — verified `PASS` at commit `f91ecce` (2026-12-24;
+verification report: `.pipeline/verify-f91ecce.md`; 0 open findings).
+Verified P9-AC-1..P9-AC-6; P9-T1–P9-T2 implemented and marked complete in
+`TASKS.md` from that verified evidence. Deferred user-executed manual checks
+(`P9-MV-1`..`P9-MV-4`) remain not recorded as passed.
 
 ### Outcome
 
