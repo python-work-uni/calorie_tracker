@@ -117,6 +117,35 @@ you personally complete it.
   `0004_phase4_down.sql` → `0003_phase3_down.sql` → `0002_phase2_down.sql` →
   `0001_phase1_down.sql`, confirm clean drops, then restore up migrations.
 
+## Phase 10 automated evidence (render isolation and bundle reduction)
+
+Phase 10 adds lazy barcode decoder loading, composer/voice-timer render
+isolation, split/memoized advanced sections and final Phase 6–10 measurement
+evidence. Automated offline evidence:
+
+- `tests/phase10-bundle.test.mjs` — static import-graph check (decoder only via
+  dynamic import), production route `/` initial decoded client JS <= 476 KB
+  (measured 475.52 KB = 486,929 bytes from the 576 KB baseline), no
+  `barcode-detector`/`zxing`/`BarcodeDetector` signatures in first-load
+  chunks, and a separate lazy barcode chunk.
+- `tests/phase10-render-isolation.test.mjs` — `MealComposer` owns
+  `mealText`/`forceWebSearch`, `VoiceRecordingPanel` owns timer
+  state/interval with cleanup, and History & Trends / TDEE calculator /
+  Settings are memoized dedicated modules.
+- `tests/phase10-evidence.test.mjs` — dependency/migration/script guard,
+  TASKS.md Phase 6–10 evidence, README/RELEASE_CHECKLIST Phase 10 notes, and
+  deferred manual-check integrity.
+- `e2e/phase10.spec.ts` — first-load script scan, lazy decoder chunk on
+  Barcode open/decode, barcode lookup/camera/upload regression, CDP
+  coverage proof that composer typing, voice timer ticks and Preview & Confirm
+  edits do not execute unrelated dashboard sections, and interval cleanup on
+  Stop recording.
+- Commands: `npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
+  `npm run test:perf`, production build/smoke, and the `.next/static/` secrets
+  grep. Deferred manual checks `P10-MV-1`..`P10-MV-4` (physical S26 Plus
+  barcode/composer/voice checks and live/cloud smoke) remain unchecked and are
+  never recorded as passed offline.
+
 ## Test inventory (phase5)
 
 - `tests/phase5-store-postgrest.test.mjs` — async store API, PostgREST

@@ -1105,6 +1105,109 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
 - Deferred manual validations (`P10-MV-1`..`P10-MV-4`) remain user-executed
   and are not recorded as passed.
 
+### Phase 10 implementation validation (2026-12-24, /implement)
+
+- **P10-AC-1 (lazy barcode bundle; P10-T1):** `BarcodeScannerPanel` is rendered
+  only when the Barcode button opens the scanner, the lookup UI
+  (`BarcodeLookupPanel.tsx`) is `React.lazy`-loaded, and
+  `src/lib/barcode/decoder.ts` (the `barcode-detector`/zxing-wasm ponyfill) is
+  reached only through a dynamic `import()` on panel open or camera/image
+  decode. Static import-graph test PASS; no `barcode-detector`, `zxing` or
+  `BarcodeDetector` signature is present in initial route chunks (absent from
+  first-load JS), while a separate non-initial lazy chunk under
+  `.next/static/chunks` contains the decoder signatures. Production build
+  measurement (`next build`, `.next/diagnostics/route-bundle-stats.json`
+  route `/` `firstLoadUncompressedJsBytes`):
+  `Initial decoded client JS (before): 576 KB` (Phase 9 HEAD `f91ecce`
+  measured 583.6 KB; program baseline 576 KB = 589,824 bytes);
+  `Initial decoded client JS (after): 475.52 KB` (486,929 bytes; <= 476 KB
+  target, 100.48 KB reduction from 576 KB baseline). On-demand handler modules
+  (`manual-save.ts`, `estimate-client.ts`, `preview-save.ts`,
+  `entry-flows.ts`, `section-flows.ts`) plus lazy panels and section bodies
+  keep action/submit flows out of the initial route chunk while the manual
+  entry form and fixed composer remain in the initial dashboard tab order. Barcode manual lookup,
+  camera preview start/stop and image-upload fallback e2e regressions PASS.
+  Lazy barcode chunk loading verified by `tests/phase10-bundle.test.mjs` and
+  `e2e/phase10.spec.ts`.
+- **P10-AC-2 (composer isolation; P10-T2):** `src/app/MealComposer.tsx`
+  exports `MealComposer` owning `mealText`/`forceWebSearch` state and the
+  fixed `.composer` bar controls (`Meal description`, `Force web search`,
+  `Manual`, `Estimate`, `Photo`, `Barcode`, `Voice`); `Dashboard.tsx` renders
+  `<MealComposer ... />` with no inline composer state/markup. Browser CDP
+  coverage in `e2e/phase10.spec.ts` proves typing/toggling executes
+  `MealComposer` (> 0) and `Dashboard`, `EntryRow`, `ManualEntryForm`,
+  `HistoryTrendsSection`, `TdeeCalculator`, `SettingsPanel` exactly 0 times.
+- **P10-AC-3 (voice timer isolation; P10-T2):** `src/app/VoiceRecordingPanel.tsx`
+  owns `voiceElapsed` state, the ~4 Hz `setInterval` and `clearInterval`
+  cleanup on stop/unmount; `Dashboard.tsx` has no timer interval/state/ref.
+  CDP coverage e2e proves timer ticks execute `VoiceRecordingPanel` (> 0) and
+  `Dashboard`/`EntryRow`/`ManualEntryForm`/`HistoryTrendsSection`/
+  `TdeeCalculator`/`SettingsPanel` 0 times, elapsed advances to >= 1s, and
+  Stop recording clears the active interval count after the mocked 502
+  transcription failure retains the retry UI.
+- **P10-AC-4 (split/memoized sections; P10-T3):** History & Trends
+  (`HistoryTrendsSection.tsx`), TDEE calculator (`TdeeCalculator.tsx`) and
+  Settings (`SettingsPanel.tsx`) are dedicated `memo(...)` modules, each with
+  its own accessible `aria-expanded`/`aria-controls` disclosure button and a
+  lazy-loaded body, keeping panel ids `history-trends-panel`, `tdee-panel`,
+  `settings-panel` and existing headings/controls/behavior. Dashboard passes
+  stable `useCallback`/state-derived props so unrelated Preview & Confirm
+  edits execute each section 0 times in CDP coverage e2e; existing Phase 1–9
+  e2e suites for 7/30-day charts, export, weight log/trend, TDEE
+  calculate/goal/override, Settings save and disclosure interactions stay
+  green. Render isolation proof covers composer, voice timer, History &
+  Trends, TDEE and Settings with 5 structural unit assertions and 5 Phase 10
+  e2e specs (plus prior-phase CDP/regression coverage).
+- **P10-AC-5 (final evidence; P10-T4):** `tests/phase10-bundle.test.mjs` (2
+  tests), `tests/phase10-render-isolation.test.mjs` (3 tests) and
+  `tests/phase10-evidence.test.mjs` (3 tests) cover bundle/lazy-chunk,
+  render-isolation structure, dependency/migration/script guard, docs and
+  deferred manual checks. Phase 6–10 measurement/evidence matrix:
+  - **Phase 6:** shared `.btn`/pressed/focus/busy/disabled/segmented controls,
+    inline validation/aria-live/scroll-focus feedback, Undo toast above
+    `--composer-height`; `npm run gate` PASS (130/130 unit), `npm run
+    test:e2e` 49/49, `npm run audit:secrets` PASS (128 files),
+    `npm run test:perf` PASS, production build OK.
+  - **Phase 7:** server-rendered initial dashboard via `page.tsx` +
+    `loadDashboardData` with no client mount fetch, single-request writes
+    returning fresh day/trends snapshots, deduped/parallel reads, batched
+    multi-item inserts, optimistic add/re-log with rollback and per-date
+    cache; `npm run gate` PASS (136/136 unit), `npm run test:e2e` 58/58,
+    `npm run audit:secrets` PASS (131 files), `npm run test:perf` PASS,
+    production build OK.
+  - **Phase 8:** bounded range-limited history/streak/recent queries on
+    existing columns (no new SQL migrations; PostgREST range filters),
+    420-logged-day scaling test proving bounded query operations (7–12 ops,
+    <=30 entry rows/window, <=37 snapshot rows, golden outputs preserved),
+    safe date navigation/cache; `npm run gate` PASS (146/146 unit),
+    `npm run test:e2e` 60/60, `npm run audit:secrets` PASS,
+    `npm run test:perf` PASS, production build OK.
+  - **Phase 9:** daily-flow layout placing today's entries after the calorie
+    hero, collapsed-by-default accessible History & Trends/TDEE/Settings
+    disclosures, non-wrapping bottom composer row, filled segmented pills,
+    44px targets, added-entry highlight and reduced motion; `npm run gate`
+    PASS (148/148 unit), `npm run test:e2e` 69/69, `npm run audit:secrets`
+    PASS (139 files), `npm run test:perf` PASS, production build OK.
+  - **Phase 10:** final validated run — `npm run gate` PASS (lint, typecheck,
+    156/156 unit/structural tests including all 8 Phase 10 tests, production
+    build OK); `npm run test:e2e` 74/74 PASS (Phases 1–10, including 5/5
+    Phase 10 specs); `npm run audit:secrets` PASS; `npm run test:perf` PASS
+    (all approved U5 budgets met offline on the production build);
+    production smoke PASS (production build served/login smoke); `.next/static`
+    secrets grep clean (no matches). Runtime dependencies remain exactly
+    `barcode-detector`, `next`, `react`, `react-dom` (zero new dependencies);
+    migrations remain `0001`–`0004` (no new SQL migrations).
+- **Docs updates:** `README.md` gains a Phase 10 section describing lazy
+  barcode decoder loading and render-isolation/memoized sections;
+  `RELEASE_CHECKLIST.md` references `tests/phase10-bundle.test.mjs`,
+  `tests/phase10-render-isolation.test.mjs`, `tests/phase10-evidence.test.mjs`
+  and `e2e/phase10.spec.ts` in the Phase 10 automated evidence section.
+- **Deferred manual/live/device checks:** `P10-MV-1`..`P10-MV-4` (physical
+  S26 Plus barcode/composer/voice checks and live/cloud smoke) remain
+  deferred, user-executed, and are **not** recorded as passed in this run;
+  phase-completion marking in TASKS.md/ROADMAP.md is left for Factory Lead
+  after Independent Verifier PASS.
+
 ## Phase 6–10 validation commands
 
 ```bash

@@ -169,6 +169,16 @@ input[type="radio"] {
   min-width: 44px;
 }
 
+/* Phase 10: dashboard main leaves room for the fixed composer bar. The
+   bottom inset is applied inline from --composer-height (P6-AC-6). */
+.dashboard-main.composer-offset {
+  max-width: 640px;
+  margin: 0 auto;
+  padding-top: 16px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
 /* P9-AC-2: bottom composer action row stays on one non-wrapping line. */
 .composer-actions {
   display: flex;
@@ -323,11 +333,11 @@ textarea:focus-visible {
 
 @keyframes entry-new-pop {
   0% {
-    transform: scale(0.98);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
   }
 
   100% {
-    transform: scale(1);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
   }
 }
 
@@ -357,4 +367,192 @@ textarea:focus-visible {
 .macro-bar-fill {
   background: #2da44e;
   height: 100%;
+}
+
+/* Phase 10: extracted render-isolation components use shared classes so the
+   initial client JS chunk stays small and layout stays identical. */
+.meal-composer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+  z-index: 10;
+}
+.meal-composer > label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  min-width: 0;
+}
+.meal-composer .force-web-search-label {
+  justify-self: flex-end;
+}
+.meal-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.voice-panel {
+  padding: 16px;
+  margin-top: 16px;
+}
+.voice-panel h2 {
+  margin-top: 0;
+  font-size: 17px;
+}
+.voice-stack {
+  display: grid;
+  gap: 8px;
+}
+.voice-status {
+  margin: 0;
+  font-size: 13px;
+}
+.voice-status.with-spinner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.voice-alert {
+  color: var(--danger);
+  margin: 0;
+}
+.section-panel {
+  padding: 16px;
+  margin-top: 16px;
+}
+.section-heading {
+  margin-top: 0;
+  font-size: 17px;
+}
+.history-panel-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+.tdee-panel-body {
+  margin-top: 12px;
+}
+.settings-panel-body {
+  margin-top: 8px;
+}
+.panel-card {
+  padding: 16px;
+  margin-top: 16px;
+}
+.stack-8 {
+  display: grid;
+  gap: 8px;
+}
+.row-wrap-8 {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.field-label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.danger-text {
+  color: var(--danger);
+}
+.danger-alert {
+  color: var(--danger);
+  margin: 0;
+}
+.danger-alert-tight {
+  color: var(--danger);
+  margin-top: 0;
+}
+.barcode-video {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  background: #000;
+  object-fit: cover;
+}
+.loading-main {
+  padding: 16px;
+}
+.dashboard-main.composer-offset {
+  padding-bottom: calc(var(--composer-height, 120px) + 24px);
+}
+.entries-fallback {
+  margin-top: 16px;
+  display: grid;
+  gap: 10px;
+}
+.entries-fallback-card {
+  padding: 12px;
+}
+.entries-fallback-meta {
+  font-size: 13px;
+}
+.top-fallback-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.top-fallback-title {
+  font-size: 20px;
+  margin: 0;
+}
+.top-fallback-hero {
+  padding: 20px;
+  margin-top: 16px;
+  text-align: center;
+}
+.top-fallback-kcal {
+  font-size: 40px;
+  font-weight: 700;
+}
+.top-fallback-target {
+  font-size: 20px;
+}
+.manual-entry-panel {
+  padding: 16px;
+  margin-top: 16px;
+}
+.manual-entry-title {
+  margin-top: 0;
+  font-size: 17px;
+}
+.manual-entry-hint {
+  font-size: 13px;
+}
+.manual-entry-form {
+  display: grid;
+  gap: 10px;
+}
+.manual-entry-item {
+  display: grid;
+  gap: 8px;
+}
+.manual-entry-item + .manual-entry-item {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.manual-entry-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.manual-field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.manual-entry-error {
+  color: var(--danger);
 }
