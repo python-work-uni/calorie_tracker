@@ -885,25 +885,25 @@ the only advisory item.
 
 ## Phase 10 tasks (planned 2026-12-23)
 
-- [ ] **P10-T1 Lazy-load barcode decoder** (P10-AC-1): dynamically import the
+- [x] **P10-T1 Lazy-load barcode decoder** (P10-AC-1): dynamically import the
   barcode decoder/barcode-detector code only when the Barcode panel opens or
   scanning/lookup starts; ensure initial route/build chunks exclude
   barcode-detector/zxing signatures; measure production initial decoded JS
   against the 576 KB baseline (target <=476 KB, >=100 KB reduction) and record
   before/after numbers; preserve camera/lookup behavior.
-- [ ] **P10-T2 Composer and voice-timer render isolation** (P10-AC-2,
+- [x] **P10-T2 Composer and voice-timer render isolation** (P10-AC-2,
   P10-AC-3): extract the meal composer/input/Estimate/bottom-bar controls into
   its own component owning `mealText`/force-web-search state so typing does
   not rerender entries/history/TDEE/settings; move voice recording timer state
   and interval into an isolated recording panel component so 4Hz ticks only
   update the timer; keep cleanup on stop/unmount; add render-isolation test or
   equivalent structural/browser proof.
-- [ ] **P10-T3 Split and memoize advanced sections** (P10-AC-4): split
+- [x] **P10-T3 Split and memoize advanced sections** (P10-AC-4): split
   History & Trends, TDEE calculator and Settings into smaller components and
   isolate/memoize them so unrelated composer/timer/form state changes do not
   rerender them; preserve all behavior/props/contracts and existing e2e
   interactions.
-- [ ] **P10-T4 Final measurements, docs and validation evidence**
+- [x] **P10-T4 Final measurements, docs and validation evidence**
   (P10-AC-5): add bundle-size/lazy-chunk and render-isolation checks; run
   `npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
   `npm run test:perf` and production build/smoke; record all Phase 6–10
@@ -2778,3 +2778,32 @@ audit:secrets`, `npm run test:perf`, and a clean secrets grep of
 `.next/static/`. P6-AC-1..P6-AC-7 PASS; P6-T1–P6-T4 marked complete from that
 verified evidence. Manual physical-device/live-cloud checks remain
 user-executed and are not recorded as passed.
+
+### Phase 10 verification evidence (2026-12-24, Factory Lead)
+
+Independent Verifier graded HEAD `7138da6` read-only: **PASS** (0 blocking,
+0 material-gap; 3 non-blocking advisory notes) — report
+`.pipeline/verify-7138da6.md`. Independently proved `npm run gate` (156/156
+unit/structural tests including 8 Phase 10 tests; production build OK),
+`npm run test:e2e` (74/74 across phase1–phase10, including 5/5 phase10),
+`npm run audit:secrets`, `npm run test:perf`, and a clean secrets grep of
+`.next/static/`. Independently measured `/` initial decoded client JS at
+486,929 bytes = 475.52 KB (≤476 KB; 100.48 KB below the 576 KB baseline) with
+no barcode-detector/zxing/BarcodeDetector signature in any first-load chunk
+and one lazy decoder chunk. Acceptance tests unchanged by implementation.
+P10-AC-1..P10-AC-5 PASS; P10-T1–P10-T4 marked complete from that verified
+evidence. Advisories (BarcodeScannerPanel itself stays inline in Dashboard;
+deferred user-executed manual checks) are non-blocking. Deferred checks
+(`P10-MV-1`..`P10-MV-4` and live/cloud/device checks) remain user-executed
+and are not recorded as passed.
+
+### Speed and UX Feedback Program (Phases 6–10) — verified summary
+
+All five phases are verified PASS on shared branch `factory/perf-ux-polish`
+(never pushed, no PR, no merge, no deploy): Phase 6 `338d5f5` (P6-AC-1..7),
+Phase 7 `0ba7b74` (P7-AC-1..8), Phase 8 `8964f8f` (P8-AC-1..5), Phase 9
+`f91ecce` (P9-AC-1..6), Phase 10 `7138da6` (P10-AC-1..5). Each phase report is
+`.pipeline/verify-<short-sha>.md`. Final HEAD after this docs commit carries
+all Phase 6–10 changes plus plan/completion docs; push, PR, merge and deploy
+await explicit Board approval and a separate assessment-only PR readiness
+pass. Live/cloud and physical S26 Plus checks remain user-executed.

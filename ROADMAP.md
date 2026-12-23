@@ -485,10 +485,23 @@ selected/touch/focus states are obvious and accessible.
   viewports and existing e2e regression suites; `npm run gate`, `test:e2e`,
   `audit:secrets`, `test:perf`.
 
-## Phase 10: Render isolation and bundle reduction
+## Phase 10: Render isolation and bundle reduction [DONE]
 
-Status: Planned 2026-12-23 (tasks P10-T1–P10-T4 in `TASKS.md`, criteria
-P10-AC-1..P10-AC-5 in `SPEC.md`). Depends on Phase 9 Verify PASS.
+Status: **Completed** — verified `PASS` at commit `7138da6` (2026-12-24;
+verification report: `.pipeline/verify-7138da6.md`; 0 open findings).
+Verified P10-AC-1..P10-AC-5; P10-T1–P10-T4 implemented and marked complete in
+`TASKS.md` from that verified evidence. Initial `/` decoded JS measured at
+475.52 KB (100.48 KB below the 576 KB baseline), barcode decoder absent from
+initial chunks. Deferred user-executed manual/live/device checks remain not
+recorded as passed.
+
+## Speed and UX Feedback Program (Phases 6–10) — all phases verified PASS
+
+Branch `factory/perf-ux-polish` (local only; not pushed, no PR, no merge, no
+deploy). Phase 6 `338d5f5`, Phase 7 `0ba7b74`, Phase 8 `8964f8f`, Phase 9
+`f91ecce`, Phase 10 `7138da6`; each has a `.pipeline/verify-<short-sha>.md`
+PASS report. Release remains gated on explicit Board approval and the
+assessment-only PR readiness review.
 
 ### Outcome
 
