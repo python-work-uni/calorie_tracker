@@ -837,41 +837,79 @@ detail in `TASKS.md`, "Phase 7 acceptance contract (2026-12-24)"):
    real-browser spot-check of optimistic pending-row feel stays deferred in
    `RELEASE_CHECKLIST.md` and is never recorded as passed here.
 
-### Phase 8 acceptance criteria (planned 2026-12-23 at `/plan`)
+### Phase 8 acceptance criteria (refined 2026-12-24 at `/acceptance`)
 
-1. **P8-AC-1 (Range-limited history queries; P8-T1):** The store/persistence
-   layer exposes a date-range entries query (and range-targeted snapshot
-   read) implemented for both in-memory and PostgREST backends; trends/charts
-   for a 7/30-day view read only the required anchor-date range (30 days for
-   series30, subset for series7) and never call `listAllEntries` or load
-   full history for chart calculation. PostgREST filters by `local_date`
-   range; tests with older out-of-range entries prove they are excluded from
-   the query payload and chart output remains identical for in-range data.
-2. **P8-AC-2 (Lightweight streak and bounded recents; P8-T1):** Gamification/
-   streak calculation uses a lightweight logged-dates list (date keys only,
-   or a database aggregate) instead of full entry objects and preserves
-   streak/target-hit semantics. Recent meals are derived from a bounded
-   recent-entries query (most recent active entries needed for the displayed
-   recents, capped at a documented constant such as 100 entries) rather than
-   full history. Tests with 365+ days of history prove payload/operation
-   bounds and unchanged streak/recent outputs for recent data.
-3. **P8-AC-3 (Safe date navigation; P8-T2):** Changing dates shows an
-   immediate loading state/skeleton and keeps the displayed date label and
-   entries in sync (no new date label over the old day's entries while
-   loading); rapid Prev/Next/Today taps cancel/ignore stale responses using a
-   request sequence or AbortController so only the latest selected date's
-   data can render. Delayed out-of-order responses never overwrite the newer
-   selection, and the loading state is announced accessibly.
-4. **P8-AC-4 (Bounded scaling; P8-T2/T3):** With a large seeded history
-   (400+ logged days), a dashboard load and a date change perform a bounded
-   number of backend operations and transfer range-bounded entry/snapshot
-   data; operation counts and payload sizes do not grow linearly with total
-   full entry history (apart from the lightweight logged-date list). Golden
-   Phase 4 chart/gamification fixtures stay identical.
-5. **P8-AC-5 (Regression and validation; P8-T3):** `npm run gate`,
-   `npm run test:e2e`, `npm run audit:secrets` and `npm run test:perf` pass;
-   existing APIs/backends remain compatible and no live/cloud results are
-   claimed as passed.
+1. **P8-AC-1 (Range-limited history queries; P8-T1):** The persistence
+   backend exposes `listEntriesInRange(startDate, endDate)` and
+   `listSnapshotsInRange(startDate, endDate)` (both reusable from
+   `src/lib/store.ts`) implemented for the in-memory and PostgREST backends.
+   Ranges are inclusive `[startDate, endDate]`; entries exclude soft-deleted
+   rows and are sorted by `localDate` then `createdAt`; snapshots are sorted
+   by `date`. PostgREST sends `local_date=gte.<start>` and
+   `local_date=lte.<end>` filters (entries also `deleted_at=is.null`) and
+   returns only range rows (a 420-day fake-history payload is <=30 rows, never
+   420). `src/lib/dashboard-data.ts` exports `loadTrendsData(input)` (reused
+   by `getTrendsView`, which no longer calls `listAllEntries`/`listSnapshots`)
+   and `loadDashboardData`/`loadTrendsData` read entries and snapshots only
+   for the anchor 30-day range `[anchor-29, anchor]` (series7 is the 7-day
+   subset), never `listAllEntries` or full-history `listSnapshots`, and
+   produce `series7`/`series30` identical to the Phase 4 golden calculation
+   for in-range data with older out-of-range history excluded.
+2. **P8-AC-2 (Lightweight daily totals/streak and bounded recents;
+   P8-T1):** `listDailyLogTotals()` (memory + PostgREST) returns one
+   lightweight `{ localDate, kcal }` aggregate per active logged day, sorted
+   ascending; PostgREST uses `select=local_date,kcal` with
+   `deleted_at=is.null` (no full `FoodEntry` payload). `computeGamification`
+   accepts either existing `entries` or lightweight `dailyTotals` and produces
+   the exact same streak, weekly target-hit dots and badges. The documented
+   cap `RECENT_ENTRIES_CAP = 100` is exported from `src/lib/persistence.ts`
+   (and store) and `listRecentEntries(limit?)` returns at most the cap (and
+   the requested smaller limit) of newest active entries ordered by
+   `localDate` desc then `createdAt` desc; PostgREST sends
+   `deleted_at=is.null`, `order=local_date.desc,created_at.desc` and
+   `limit<=100`. `getFavoritesAndRecents` and `relogRecentMeal` derive/resolve
+   recent meals from `listRecentEntries`, not `listAllEntries`, preserving
+   `deriveRecentMeals` top-recent outputs from full history for recent data.
+3. **P8-AC-3 (Safe date navigation; P8-T2):** An uncached date load (existing
+   `getDay` + `getTrendsView` server-action pair, serialized by Next's action
+   queue) immediately updates the date label and renders a synced loading
+   state in the day entries region (`aria-label="Entries for the day"`):
+   `aria-busy="true"`, a visible loading/skeleton marker carrying
+   `data-day-loading="true"` or `data-day-skeleton="true"`, old date entries
+   removed while loading, and an accessible `[aria-live]`/`role="status"`
+   announcement containing "Loading". A request sequence or AbortController
+   guard ensures only the latest selection generation may render: a delayed
+   stale wave (captured before a concurrent write, or an earlier rapid
+   Prev/Next/Today selection) is ignored while the newer wave is still
+   loading (day region stays in loading state, stale rows do not render) and
+   after the fresh wave renders the stale response can never overwrite the
+   newer date/data.
+4. **P8-AC-4 (Bounded scaling; P8-T2/T3):** With a 420-logged-day PostgREST
+   fixture, `loadDashboardData` and a date change stay at <=10 backend
+   operations and the operation count equals the 10-logged-day fixture
+   (constant, not linear). Full-entry GET payloads carry no unbounded
+   history (no `listAllEntries`-style query; day + 30-day range full-entry
+   rows <=40, every range entries payload <=30 rows); snapshot reads are 1-2
+   range-filtered windows each <=30 days / <=30 rows with total <=37 rows;
+   daily totals are the only 420-row payload and contain only
+   `local_date,kcal` columns; `listRecentEntries` sends `limit<=100` and
+   transfers <=100 rows. `series7`, `series30` and `gamification` (including
+   consecutive 420-day streak, badges and weekly dots) deep-equal the Phase 4
+   golden calculation from full history, and the day view returns the anchor
+   day's exact entries.
+5. **P8-AC-5 (Regression and validation; P8-T3):** Phase 8 unit/structural
+   tests live in `tests/phase8-history-queries.test.mjs`,
+   `tests/phase8-scaling.test.mjs` plus `tests/phase8-helpers.mjs`; e2e lives
+   in `e2e/phase8.spec.ts` under the `phase8` Playwright project (dev port
+   `3108`, `NEXT_DIST_DIR=.next-e2e/phase8`, tsconfig type paths added).
+   Runtime `dependencies` stay exactly `barcode-detector`, `next`, `react`,
+   `react-dom`; `supabase/migrations` stay `0001`–`0004`; `gate`,
+   `test:e2e`, `audit:secrets`, `test:perf` and `test` stay wired; existing
+   Phase 1–7 suites/contracts stay green without weakening. Implementer runs
+   `npm run gate`, `npm run test:e2e`, `npm run audit:secrets` and
+   `npm run test:perf` and records evidence in `TASKS.md`; live/cloud checks
+   and physical S26 Plus checks remain user-executed and are never recorded
+   as passed here.
 
 ### Phase 9 acceptance criteria (planned 2026-12-23 at `/plan`)
 

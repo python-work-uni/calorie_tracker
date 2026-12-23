@@ -458,6 +458,146 @@ and are not recorded as passed.
   `npm run audit:secrets`, `npm run test:perf`; record measurements/evidence
   in TASKS.md.
 
+### Phase 8 acceptance contract (2026-12-24)
+
+Contracts adopted at `/acceptance` (amend with SPEC.md together if
+`/implement` or `/verify` disagrees):
+
+1. **Range-limited persistence APIs (P8-AC-1/P8-T1):** extend
+   `PersistenceBackend` in `src/lib/persistence.ts` with
+   `listEntriesInRange(startDate: string, endDate: string): Promise<FoodEntry[]>`
+   and
+   `listSnapshotsInRange(startDate: string, endDate: string): Promise<TargetSnapshot[]>`.
+   Both ranges are inclusive `[startDate, endDate]`; entries exclude
+   soft-deleted rows and sort by `localDate` asc then `createdAt` asc;
+   snapshots sort by `date` asc. Memory backend filters the in-memory store.
+   PostgREST sends one `GET entries` with both
+   `local_date=gte.<start>` and `local_date=lte.<end>` plus
+   `deleted_at=is.null`, and one `GET target_snapshots` with both
+   `local_date=gte.<start>` and `local_date=lte.<end>`; only range rows are
+   returned (a 420-day fixture transfers 30 rows, never the full history).
+   `src/lib/store.ts` re-exports `listEntriesInRange`,
+   `listSnapshotsInRange`, `listDailyLogTotals`, `listRecentEntries`
+   delegating to the active backend.
+2. **Range-only trends loader (P8-AC-1/P8-T1):** `src/lib/dashboard-data.ts`
+   exports `loadTrendsData(input: LoadDashboardDataInput): Promise<TrendsData>`
+   alongside `loadDashboardData`. `getTrendsView(anchorDate)` in
+   `src/app/actions.ts` delegates to `loadTrendsData` (or equivalent range
+   calls) and its function body must not call `listAllEntries` or
+   `listSnapshots`. `loadTrendsData` issues exactly one
+   `listEntriesInRange(shiftLocalDate(anchor, -29), anchor)` and one
+   `listSnapshotsInRange(shiftLocalDate(anchor, -29), anchor)`, reads
+   `settings`/`listWeightCheckIns` once each (<=6 backend ops total), never
+   `listAllEntries`/`listSnapshots`, and returns `series7`/`series30` deep-equal
+   to Phase 4 `buildCalorieSeries` from full history with the anchor window
+   (series7 is the 7-day subset of the same range; out-of-range old entries
+   are excluded from the read and do not change output).
+   `loadDashboardData` never calls `listAllEntries` or `listSnapshots`; it
+   reads entries with `listEntriesInRange(anchor-29, anchor)` once (day
+   entries still via `listEntries(localDate)` once), and snapshots with
+   `listSnapshotsInRange` only: one range `[anchor-29, anchor]` when
+   `anchor == todayLocalDate` (covering both 30-day trends and the 7-day
+   weekly-dot window), otherwise at most two <=30-day windows (trends window
+   + `[today-6, today]`), total backend ops <=10 and constant vs history size.
+3. **Lightweight daily totals + gamification (P8-AC-2/P8-T1):**
+   `PersistenceBackend.listDailyLogTotals(): Promise<Array<{ localDate: string; kcal: number }>>`
+   returns one aggregate per active logged day (sum of active entry kcal),
+   sorted by `localDate` asc, with exactly the `{localDate, kcal}` keys.
+   PostgREST issues `GET entries` with `select=local_date,kcal` and
+   `deleted_at=is.null` (no full FoodEntry columns). `computeGamification`
+   accepts `{ dailyTotals, snapshots, currentGoal, todayLocalDate }` without
+   `entries` (existing `entries` input stays supported and unchanged for
+   Phase 4 tests); the result deep-equals the entries-based result for streak,
+   weekly target-hit dots and badges. `loadDashboardData` calls
+   `listDailyLogTotals()` once and uses it for `day.gamification`.
+4. **Bounded recents (P8-AC-2/P8-T1):** `src/lib/persistence.ts` exports
+   `RECENT_ENTRIES_CAP = 100`; `PersistenceBackend` adds
+   `listRecentEntries(limit?: number): Promise<FoodEntry[]>` returning active
+   entries newest-first (`localDate` desc then `createdAt` desc), capped at
+   `Math.min(limit ?? cap, cap)`. PostgREST issues `GET entries` with
+   `deleted_at=is.null`, `order=local_date.desc,created_at.desc`,
+   `limit<=100`; a 365/420-day history transfers <=100 rows.
+   `getFavoritesAndRecents` passes `await listRecentEntries()` to
+   `deriveRecentMeals`; `relogRecentMeal` resolves a string key from
+   `listRecentEntries()` (never `listAllEntries`). Top recents from bounded
+   entries match top recents from full history for recent data.
+5. **Safe date navigation + stale guard (P8-AC-3/P8-T2):** uncached date
+   loads keep using the existing `getDay(localDate, deviceToday)` +
+   `getTrendsView(localDate)` server-action pair (2 requests per uncached date,
+   serialized by Next's action queue). While loading, the day entries region
+   (`<section aria-label="Entries for the day">`) has `aria-busy="true"` and
+   renders a visible loading/skeleton marker with `data-day-loading="true"`
+   (or `data-day-skeleton="true"`); the date label updates immediately and
+   the previous day's entries are not rendered under the new label. Loading
+   is announced accessibly by writing a message containing "Loading" into the
+   existing `[aria-live="polite"]` status region (or an equivalent
+   `role="status"` live region). `Dashboard.load` uses a monotonically
+   increasing request sequence (or AbortController) per selected date/load
+   generation: only the latest generation may apply its day/trends snapshot;
+   a delayed stale wave (captured before a concurrent write or from an earlier
+   rapid Prev/Next/Today selection) must not render while the newer wave is
+   pending and must not overwrite newer data after it renders. When loading
+   completes, `aria-busy` is cleared and the skeleton/loading marker is removed.
+6. **Scaling + golden regression (P8-AC-4/P8-T3):** `tests/phase8-scaling.test.mjs`
+   seeds 420 consecutive logged days in both the 420-day and 10-day fake
+   PostgREST fixtures (`tests/phase8-helpers.mjs`) and asserts: dashboard
+   load and next-date load each use <=10 backend requests and the large
+   operation count equals the small one; no `GET entries` lacks a date range
+   or `limit<=100`; full-entry payload rows total <=40 for load (<=30 per
+   range GET, <=100 per capped recent GET); snapshot reads are 1-2
+   `local_date` gte/lte windows each <=30 days/rows with total <=37 rows;
+   daily-totals payload is the only 420-row response and selects only
+   `local_date,kcal`; `listRecentEntries()` transfers 100 rows. Dashboard
+   `series7`, `series30`, `gamification` deep-equal Phase 4
+   `buildCalorieSeries`/`computeGamification` on the full fixture, with
+   420-day streak/longest streak/badges preserved and day entries exact.
+7. **Test harness / regression (P8-AC-5/P8-T3):** Phase 8 unit/structural
+   suites are `tests/phase8-history-queries.test.mjs` (8 tests: P8-AC-1 x5,
+   P8-AC-2 x3) and `tests/phase8-scaling.test.mjs` (2 tests: P8-AC-4 x1,
+   P8-AC-5 baseline guard x1), sharing `tests/phase8-helpers.mjs`.
+   `e2e/phase8.spec.ts` has 2 P8-AC-3 tests under the new `phase8` project
+   (port 3108, `NEXT_DIST_DIR=.next-e2e/phase8`, tsconfig `.next-e2e/phase8`
+   type paths added; `playwright.config.ts` updated). Existing Phase 7's
+   counted fake in `tests/phase7-server-data.test.mjs` was extended with the
+   four new backend methods now so its existing assertions remain green both
+   before and after implementation. Runtime dependencies stay
+   `barcode-detector`, `next`, `react`, `react-dom`; migrations stay
+   `0001`–`0004`; scripts `gate`/`test:e2e`/`audit:secrets`/`test:perf`/`test`
+   stay wired. No production feature code was changed at `/acceptance`.
+   Implementer must run `npm run gate`, `npm run test:e2e`,
+   `npm run audit:secrets`, `npm run test:perf` and record measurements;
+   manual physical S26 Plus / real-browser spot-checks and live/cloud checks
+   remain deferred in `RELEASE_CHECKLIST.md` and are never recorded as passed
+   here.
+
+**Red-by-design acceptance tests (Phase 8, at HEAD `0ba7b74`):**
+
+- `node --test tests/phase8-history-queries.test.mjs tests/phase8-scaling.test.mjs`:
+  10 tests, 1 pass / 9 fail, all failing on expected assertions:
+  - memory `PersistenceBackend` missing `listEntriesInRange`/`listSnapshotsInRange`;
+  - PostgREST range methods missing `local_date` gte/lte queries;
+  - `store.ts` missing new range/daily/recent exports;
+  - `dashboard-data.ts` missing `loadTrendsData` (and still uses `listAllEntries`/`listSnapshots`);
+  - `actions.ts getTrendsView` still calls `listAllEntries`/`listSnapshots`;
+  - `PersistenceBackend` missing `listDailyLogTotals` (and `computeGamification` has no `dailyTotals` input);
+  - `persistence.ts` missing `RECENT_ENTRIES_CAP`/`listRecentEntries`;
+  - `getFavoritesAndRecents`/`relogRecentMeal` still call `listAllEntries`;
+  - 420-day scaling test red at missing `loadTrendsData`/range APIs;
+  - P8-AC-5 dependency/migration/script baseline guard passes (expected).
+- Full `npm test` at HEAD `0ba7b74` + red tests: 146 tests, 137 pass / 9 fail
+  (existing 136 stay green; updated Phase 7 fake keeps its 6/6 green; 1 new
+  baseline guard green).
+- `npx playwright test --project=phase8`: 2/2 fail on expected assertions:
+  - loading test: day entries region lacks `aria-busy="true"` (and skeleton
+    marker/live "Loading" announcement) while an uncached date request is held;
+  - stale-response test: delayed wave-1 response renders stale `d1` rows
+    (`p8 stale d1 probe` count 1, missing the concurrent probe) while the newer
+    wave-2 request is still pending instead of staying in loading state.
+- Existing e2e baseline with the added phase8 project config:
+  `npx playwright test --project=phase7` 9/9 PASS; Phase 1-6 projects are
+  unchanged (prior verified full baseline 58/58 at `0ba7b74`).
+- `npm run lint` (0 errors), `npm run typecheck` PASS with the new spec/config.
+
 ## Phase 9 tasks (planned 2026-12-23)
 
 - [ ] **P9-T1 Daily-flow layout, collapsible panels and bottom-bar hierarchy**

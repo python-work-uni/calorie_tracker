@@ -177,6 +177,34 @@ function createCountedBackend() {
     getSettings: () => track("getSettings", [], () => settings),
     listSnapshots: () => track("listSnapshots", [], () => snapshots),
     listAllEntries: () => track("listAllEntries", [], () => entries.filter((e) => !e.deletedAt)),
+    listEntriesInRange: (start, end) =>
+      track("listEntriesInRange", [start, end], () =>
+        entries
+          .filter((e) => !e.deletedAt && e.localDate >= start && e.localDate <= end)
+          .sort((a, b) => a.localDate.localeCompare(b.localDate) || a.createdAt.localeCompare(b.createdAt)),
+      ),
+    listSnapshotsInRange: (start, end) =>
+      track("listSnapshotsInRange", [start, end], () =>
+        snapshots.filter((s) => s.date >= start && s.date <= end).sort((a, b) => a.date.localeCompare(b.date)),
+      ),
+    listDailyLogTotals: () =>
+      track("listDailyLogTotals", [], () => {
+        const totals = new Map();
+        for (const entry of entries) {
+          if (entry.deletedAt) continue;
+          totals.set(entry.localDate, (totals.get(entry.localDate) ?? 0) + entry.kcal);
+        }
+        return [...totals.entries()]
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([localDate, kcal]) => ({ localDate, kcal }));
+      }),
+    listRecentEntries: (limit = 100) =>
+      track("listRecentEntries", [limit], () =>
+        entries
+          .filter((e) => !e.deletedAt)
+          .sort((a, b) => b.localDate.localeCompare(a.localDate) || b.createdAt.localeCompare(a.createdAt))
+          .slice(0, Math.min(limit, 100)),
+      ),
     listWeightCheckIns: () => track("listWeightCheckIns", [], () => weightCheckIns),
   };
 
