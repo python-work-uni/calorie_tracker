@@ -248,6 +248,133 @@ Validation commands and results:
   `npm run audit:secrets`, `npm run test:perf`; confirm Phase 1–5 e2e/unit
   suites and PostgREST contracts stay green; record evidence in TASKS.md.
 
+### Phase 7 acceptance contract (2026-12-24)
+
+Contracts adopted at `/acceptance` (amend with SPEC.md together if
+`/implement` or `/verify` disagrees):
+
+1. **Shared server data layer (`src/lib/dashboard-data.ts`):** export
+   `loadDashboardData(input)` where `input` is
+   `{ localDate: string; deviceToday?: string; backend?: PersistenceBackend;
+   env?: Record<string, string | undefined> }` and the result is
+   `Promise<DashboardSnapshot>` with `{ day: DayView; trends: TrendsData }`.
+   `day` keeps the existing `DayView` fields (`date`, `entries`, `target`,
+   public `settings` without `passcodeHash`, `aiConfigSummary`,
+   `gamification`); `trends` keeps the existing `getTrendsView` shape
+   (`series7`, `series30`, `weightCheckIns`, `weightTrend`,
+   `autoRecalcTdee`). One invocation reads each backend source at most once
+   via existing operations (`getSettings` once and reused across day /
+   AI config / trends auto-recalc; `listEntries(localDate)` once; target via
+   `resolveStoredTarget` or `currentTarget` + `listSnapshots`;
+   `listAllEntries`, `listSnapshots`, `listWeightCheckIns` at most once each;
+   <=8 backend ops total), runs independent reads concurrently (`Promise.all`
+   or equivalent), and does not memoise across requests (a second call
+   re-reads settings once). Export `DashboardSnapshot` and
+   `DashboardMutationResult` (`T & DashboardSnapshot`-shaped) from this
+   module.
+2. **Server-rendered initial dashboard (P7-T1):** `src/app/page.tsx` keeps
+   the `validateSession` → `redirect("/login")` gate, computes the server
+   local date with `localDateKey(new Date(),
+   Intl.DateTimeFormat().resolvedOptions().timeZone)`, calls
+   `loadDashboardData({ localDate, deviceToday: localDate })`, and renders
+   `<Dashboard initialDate={localDate} initialDay={data.day}
+   initialTrends={data.trends} />`. `Dashboard` accepts those three props and
+   initialises `date`/`day`/`trends` state from them, skips the mount
+   `getDay`/`getTrendsView` fetch when the initial day is present, and never
+   renders the `Loading…` empty screen on first load. The first HTML response
+   (verified with JavaScript disabled) contains the heading, calorie
+   summary/macros, target kcal and today's entries.
+3. **Mutation responses (P7-T2/T3):** every mutating Server Action listed in
+   P7-AC-3 (`addManualEntry`, `addManualEntries`, `confirmAiEntries`,
+   `confirmEntryCorrection`, `savePantryItemAction`, `saveAiSettings`,
+   `editEntry`, `scaleEntryByGrams`, `scaleEntryByMultiplier`, `deleteEntry`,
+   `undoDeleteEntry`, `saveFoodDefaults`, `saveTheme`, `applyGoal`,
+   `overrideGoal`, `saveEntryToFavorites`, `saveGroupToFavorites`,
+   `saveFavoriteMealAction`, `deleteFavoriteMealAction`,
+   `deletePantryItemAction`, `relogPantryItem`, `relogFavoriteMeal`,
+   `relogRecentMeal`, `logWeightCheckIn`, `deleteWeightCheckInAction`,
+   `saveAutoRecalcTdee`) is declared
+   `Promise<DashboardMutationResult<...>>` (additional fields such as
+   `entries`, `entry`, `favorite`, `record` are preserved for existing
+   callers) and returns the freshly loaded `day` + `trends` snapshot after
+   the write. `changePasscode`/`logout` keep their auth behavior. The client
+   must stop calling `refresh()`/`getDay`/`getTrendsView` after writes and
+   consume the response instead. Server Action response bodies contain the
+   day/trends payload keys (`series7`, `weightTrend`, `gamification`).
+4. **Single-request writes (P7-T3):** Add manual entry, multi-item add,
+   Confirm AI entries, Re-log Pantry/Favorite/Recent, Edit, Scale, Delete and
+   Undo each complete with exactly one server-action POST (no follow-up
+   reload POSTs); Estimate remains the separate `/api/ai/estimate` route call
+   before Confirm. Weight log/delete, goal override, theme, food defaults, AI
+   settings and auto-recalc each complete in one POST returning the snapshot.
+5. **Batch inserts and snapshot reuse (P7-T2):** `createEntriesSubmission`
+   in the PostgREST backend creates the group once and inserts all entries in
+   one `POST /rest/v1/entries` with a JSON array body containing every item.
+   Target snapshot resolution/materialisation for a submission/date performs
+   at most one GET + one POST and the same number of snapshot operations for
+   1-item and 4-item submissions. A failure on the batched insert rejects,
+   runs cleanup `DELETE entries?group_id=eq.<id>` and
+   `DELETE entry_groups?id=eq.<id>`, and leaves zero orphan entries/groups.
+   The in-memory backend keeps shared `groupId` and one snapshot per date,
+   and Phase 1–5 PostgREST cleanup/contract semantics stay intact.
+6. **Optimistic Add/Re-log (P7-T3):** while an Add (single/multi) or Re-log
+   mutation is in flight, the `Entries for the day` region immediately renders
+   an optimistic `<div data-pending="true">` row (or equivalent element)
+   containing the item name and kcal with a pending/busy indicator
+   (`aria-busy="true"`, a spinner, or pending/adding/saving/re-log text), and
+   the calorie hero total includes the pending kcal immediately. A synchronous
+   double tap sends at most one mutation request. On success the pending row
+   is removed/replaced by the canonical server row exactly once and totals
+   reconcile without double counting. On failure the pending row is removed,
+   an inline `role="alert"` error is shown, manual Add inputs (name/kcal) are
+   preserved, Re-log shows the Favorites panel alert, and totals return to
+   the previous value.
+7. **Per-date client cache (P7-T3):** client day/trends views are cached in
+   memory keyed by date, seeded from the server-rendered initial props, and
+   updated from every write response (including the affected day's entries,
+   target and trends). The first visit to an uncached date loads it (>0
+   server-action POSTs); revisiting any cached date (initial date or a date
+   loaded earlier) shows its entries immediately and issues zero
+   server-action POSTs. After a write on a cached date, switching away and
+   back shows the updated entries with zero reload requests.
+8. **Test harness / regression:** Phase 7 unit/structural tests live in
+   `tests/phase7-server-render.test.mjs` and
+   `tests/phase7-server-data.test.mjs` (`npm test` includes them);
+   `e2e/phase7.spec.ts` runs under the `phase7` Playwright project on dev
+   port `3107` with `NEXT_DIST_DIR=.next-e2e/phase7` (tsconfig includes the
+   phase7 `.next-e2e` type paths). Runtime `dependencies` stay
+   `barcode-detector`, `next`, `react`, `react-dom`; `supabase/migrations`
+   stay `0001`–`0004`; `gate`/`test:e2e`/`audit:secrets`/`test:perf` stay
+   wired; existing Phase 1–5 tests and contracts remain green.
+
+**Red-by-design acceptance tests (Phase 7, at HEAD `338d5f5`):**
+
+- `node --test tests/phase7-server-render.test.mjs
+  tests/phase7-server-data.test.mjs`: 5 failed on expected assertions
+  (`page.tsx` missing `@/lib/dashboard-data` initial load, `Dashboard` missing
+  `initialDate/initialDay/initialTrends` props, `src/lib/dashboard-data.ts`
+  missing `loadDashboardData`/snapshot types, mutation actions not returning
+  `Promise<DashboardMutationResult>`, PostgREST multi-item submission issuing
+  4 entries POSTs instead of 1 batch), 1 passed (P7-AC-8 baseline guard:
+  dependencies/migrations/scripts unchanged). Full `npm test`: 136 tests,
+  131 pass / 5 fail (existing 130 stay green).
+- `npx playwright test --project=phase7`: 9/9 failed on expected assertions
+  (JS-disabled first HTML missing today's entry/target, initial mount issuing
+  2 duplicate server-action fetches, mutation responses lacking
+  `series7`/`weightTrend` snapshot markers, Edit/Delete/Undo/weight/goal/
+  settings mutations issuing 3 requests instead of 1, missing optimistic
+  `[data-pending="true"]` add/re-log rows, cached date revisit triggering 2
+  reload requests).
+- Baseline before Phase 7 tests: `npm test` 130/130 green (at HEAD `338d5f5`);
+  Phase 6 validation record `npm run test:e2e` 49/49 (Phases 1–6). Existing
+  suite re-run after adding Phase 7 tests: see implementation/verification
+  evidence (Phase 1–6 projects remain unchanged; Phase 7 tests are red by
+  design).
+- Manual validation (deferred, user-executed): physical S26 Plus / real
+  browser spot-check of the optimistic pending-row feel and single-request
+  write latency remains under `RELEASE_CHECKLIST.md`; never recorded as
+  passed here.
+
 ## Phase 8 tasks (planned 2026-12-23)
 
 - [ ] **P8-T1 Range-limited queries, lightweight streak and bounded recents**

@@ -750,6 +750,93 @@ contract (2026-12-23)"):
    existing persistence/PostgREST semantics remain intact, with no live/cloud
    claims recorded as passed.
 
+### Phase 7 acceptance criteria (refined 2026-12-24 at `/acceptance`)
+
+The planned criteria above remain in force. Acceptance tests
+(`tests/phase7-server-render.test.mjs`, `tests/phase7-server-data.test.mjs`,
+`e2e/phase7.spec.ts`) pin these precise, non-contradictory contracts (full
+detail in `TASKS.md`, "Phase 7 acceptance contract (2026-12-24)"):
+
+1. **P7-AC-1 (refined):** After validating the session, `src/app/page.tsx`
+   computes the server local date and calls `loadDashboardData` from
+   `@/lib/dashboard-data`, passing `initialDate`, `initialDay` and
+   `initialTrends` to `<Dashboard>`. `Dashboard` hydrates its `date`/`day`/
+   `trends` state from those props. With JavaScript disabled the first HTML
+   response contains the dashboard heading, calorie summary/macros, target
+   kcal and today's entries, with no `Loading…` empty screen; an initial
+   `page.goto("/")` for an authenticated session issues zero server-action
+   POSTs (no duplicate `getDay`/`getTrendsView` mount fetch).
+2. **P7-AC-2 (refined):** `src/lib/dashboard-data.ts` exports
+   `loadDashboardData(input)` (`{ localDate, deviceToday?, backend?, env? }`)
+   returning `{ day, trends }` with the existing `DayView`/trends shape
+   (`day` has date, entries, target, public settings without `passcodeHash`,
+   aiConfigSummary, gamification; `trends` has series7, series30,
+   weightCheckIns, weightTrend, autoRecalcTdee). One invocation calls each
+   required backend read at most once (`getSettings` exactly once;
+   `listEntries(localDate)` exactly once; target resolved via
+   `resolveStoredTarget`/`currentTarget`; `listAllEntries`, `listSnapshots`,
+   `listWeightCheckIns` at most once), uses at most 8 backend operations,
+   overlaps independent reads concurrently (max in-flight >= 2 with a delayed
+   counted fake backend), and re-reads per request (no cross-request stale
+   cache).
+3. **P7-AC-3 (refined):** `src/lib/dashboard-data.ts` exports
+   `DashboardSnapshot` (containing `day` and `trends`) and
+   `DashboardMutationResult` (extending/including it). Every dashboard
+   mutation server action (`addManualEntry`, `addManualEntries`,
+   `confirmAiEntries`, `confirmEntryCorrection`, `savePantryItemAction`,
+   `saveAiSettings`, `editEntry`, `scaleEntryByGrams`,
+   `scaleEntryByMultiplier`, `deleteEntry`, `undoDeleteEntry`,
+   `saveFoodDefaults`, `saveTheme`, `applyGoal`, `overrideGoal`,
+   `saveEntryToFavorites`, `saveGroupToFavorites`, `saveFavoriteMealAction`,
+   `deleteFavoriteMealAction`, `deletePantryItemAction`, `relogPantryItem`,
+   `relogFavoriteMeal`, `relogRecentMeal`, `logWeightCheckIn`,
+   `deleteWeightCheckInAction`, `saveAutoRecalcTdee`) is declared as
+   `Promise<DashboardMutationResult<...>>` and its response body contains the
+   updated day + trends payload (`series7`, `weightTrend`, `gamification`).
+   The client does not issue follow-up `getDay`/`getTrendsView` reloads after
+   any mutation.
+4. **P7-AC-4 (refined):** Add manual entry, multi-item add, Confirm AI
+   entries, Re-log Pantry/Favorite/Recent, Edit, Scale, Delete and Undo each
+   complete with exactly one client server-action POST (plus no immediate
+   follow-up reload requests; 250–300ms settle window), and the new/updated
+   data is visible from that response. Estimate remains a separate
+   `/api/ai/estimate` route call before Confirm.
+5. **P7-AC-5 (refined):** For multi-item `createEntriesSubmission`, the
+   PostgREST backend creates the group once and inserts all entries in one
+   `POST /rest/v1/entries` with a JSON array body of all items (one insert
+   request regardless of count). Target snapshot resolution/materialisation
+   for a submission/date performs at most one GET + one POST (2 operations)
+   and the operation count is identical for 1-item and 4-item submissions.
+   Partial failure on the batched insert rejects, deletes entries by
+   `group_id` and the `entry_groups` row, and leaves zero orphan rows; the
+   in-memory backend preserves shared `groupId` and one snapshot per date.
+6. **P7-AC-6 (refined):** While an Add (single/multi) or Re-log mutation is
+   in flight, the day entries region immediately renders an optimistic row
+   marked `data-pending="true"` containing the item name/kcal and a
+   pending/busy indicator (`aria-busy="true"`, spinner, or pending/adding/
+   re-log text), and the calorie hero total includes the pending kcal. A
+   synchronous double tap on Add or Re-log still sends one mutation request.
+   On success the pending row disappears, the canonical row appears once and
+   totals reconcile without double counting. On failure the pending row is
+   removed, an inline `role="alert"` error is shown, manual Add inputs
+   (name/kcal) are preserved, Re-log shows the panel alert, and totals return
+   to their previous value.
+7. **P7-AC-7 (refined):** Client day/trends state is cached in memory by
+   date, seeded from the server-rendered initial day, and updated from every
+   write response. The first visit to an uncached date loads data (>0
+   server-action requests); navigating back to a cached date (including the
+   initial date and a date loaded earlier) shows its entries immediately and
+   triggers zero server-action POSTs. After adding an entry on a cached date,
+   switching away and back still triggers zero reloads and shows both the
+   original and newly added entries from the updated cache.
+8. **P7-AC-8 (refined):** `package.json` runtime dependencies stay exactly
+   `barcode-detector`, `next`, `react`, `react-dom`; `supabase/migrations`
+   stay `0001`–`0004`; `gate`/`test:e2e`/`audit:secrets`/`test:perf` stay
+   wired; existing Phase 1–5 persistence, PostgREST contracts and suites
+   remain green without weakening. Manual validation: physical S26 Plus /
+   real-browser spot-check of optimistic pending-row feel stays deferred in
+   `RELEASE_CHECKLIST.md` and is never recorded as passed here.
+
 ### Phase 8 acceptance criteria (planned 2026-12-23 at `/plan`)
 
 1. **P8-AC-1 (Range-limited history queries; P8-T1):** The store/persistence
