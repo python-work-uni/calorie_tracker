@@ -666,6 +666,173 @@ remain user-executed and are not recorded as passed.
   and no horizontal overflow at 360/412px; run full validation and record
   evidence in TASKS.md.
 
+### Phase 9 acceptance contract (2026-12-24)
+
+Contracts adopted at `/acceptance` (amend with SPEC.md together if
+`/implement` or `/verify` disagrees):
+
+1. **Daily flow first + disclosures (P9-AC-1/P9-T1):** In `Dashboard.tsx`
+   render the entries region `<section aria-label="Entries for the day">` as
+   the first section directly after the calorie hero/macros section: no
+   `<section>`, heading, `<form>`, button, link, input, select, textarea or
+   `<nav>` may render between the hero and entries in DOM order (move the
+   gamification strip and Favorites & Recent trigger below entries, or fold
+   gamification into the hero). Entries must precede Manual entry, Favorites
+   & Recent, History & Trends, TDEE calculator and Settings. History &
+   Trends, TDEE calculator and Settings each get a disclosure `<button>` with
+   accessible name `History & Trends`, `TDEE calculator…` (may include
+   `(metric)`) and `Settings`, `aria-expanded="false"` by default, and
+   `aria-controls` pointing to an existing controlled panel element id that
+   is hidden while collapsed (`hidden` attribute / `display:none`; the
+   element must exist in the DOM when collapsed) and visible when expanded.
+   The heading inside History & Trends (`History & Trends`), TDEE calculator
+   (`TDEE calculator (metric)`) and Settings (`Settings`) remains unchanged
+   when expanded so existing flows keep working. Disclosure buttons toggle
+   with mouse and keyboard Enter/Space. Advanced content (chart, Calculate
+   button/fields, My Food Defaults/Theme) is not visible while collapsed.
+   Collapsed default scroll height must be at least 100px less than fully
+   expanded.
+2. **Bottom bar hierarchy (P9-AC-2/P9-T1):** The fixed `.composer` contains a
+   `.composer-actions` row (`display:flex; flex-wrap:nowrap;`) with exactly
+   the five controls in left-to-right DOM order: Manual as
+   `<a href="#manual-entry" class="btn btn-secondary">Manual</a>`, Estimate as
+   `btn btn-primary`, and Photo/Barcode/Voice as identical
+   `btn btn-secondary` controls. `.composer-actions .btn` sets
+   `white-space: nowrap`. At 360x800 and 412x915 all five have >=44x44px
+   boxes, share one row (centre spread <=4px), stay inside the viewport,
+   page `scrollWidth <= innerWidth + 1`, and `main` computed `padding-bottom`
+   is >= composer height + 12px (update the inline/static padding to track
+   `--composer-height`). The `Force web search` checkbox stays inside
+   `.composer` (it may move out of the action row, e.g. beside the meal
+   textarea or its own compact row) and keeps its label. Existing accessible
+   names `Manual`, `Estimate`, `Photo`, `Barcode`, `Voice` remain exact.
+3. **Segmented pill groups (P9-AC-3/P9-T2):** Keep the existing button
+   controls with `aria-pressed` (existing tests locate them by button role)
+   and wrap each pair in `<div className="segmented-group" role="group"
+   aria-label="...">`: History window (`7 days`/`30 days`) and Photo mode
+   (`Nutrition label`/`Meal photo(s)`). `globals.css` defines
+   `.segmented-group` (`display:flex` or `inline-flex`, `flex-wrap:nowrap`)
+   and keeps the filled selected rule
+   `.btn-segmented[aria-pressed="true"]` with a non-transparent
+   background/border and readable selected text contrast (>=3:1) in light,
+   dark and system-dark/AMOLED (`prefers-color-scheme: dark` or
+   `data-theme="dark"`). Space/Enter toggles selection via native button
+   behavior; selected pill background is visibly distinct from unselected
+   (contrast >=1.5) and is not conveyed by bold text alone.
+4. **Added-entry feedback + toast (P9-AC-4/P9-T2):** After a successful
+   manual add, AI Confirm & Save, or Favorites/Pantry/Recent Re-log, mark the
+   new canonical entry card with `data-entry-new="true"` (class `entry-new`
+   optional) for a brief interval (about 1-5s; clear within 6s). Style
+   `.entry-new` / `[data-entry-new="true"]` in `globals.css` with a static
+   visual cue (background/border/box-shadow/outline distinct from `.card`)
+   plus a brief animation/transition; in the existing
+   `@media (prefers-reduced-motion: reduce)` block explicitly disable
+   animation/transition timing for that highlight selector while keeping the
+   static cue. After each success write a polite live-region message
+   containing `added` (case-insensitive; e.g. `Entry added.`, `Entry
+   re-logged and added.`, `Saved. Entry added to your day.`). While manual
+   Add or Re-log is in flight, keep the optimistic row with
+   `data-pending="true"`, `aria-busy="true"`, spinner/busy label and a
+   distinguishishable dimmed style (existing pending row is the model). Keep
+   `.toast` above the fixed composer (`bottom: calc(var(--composer-height)
+   + ...)`) at 360x800 and 412x915 with the Undo button clickable.
+5. **Accessibility sweep (P9-AC-5/P9-T2):** All visible interactive controls
+   across default, expanded History/TDEE/Settings, Favorites & Recent,
+   Photo, Barcode, day entry actions/Edit, Preview & Confirm and Correct
+   with AI must have an accessible name not relying on `placeholder`
+   (give the Change passcode inputs proper labels/aria-labels, keep all
+   existing labels), effective >=44x44px touch targets (or >=44x44 label),
+   and no horizontal page overflow at 360x800 and 412x915. `globals.css`
+   defines shared `:focus-visible` rules covering `input`, `select` and
+   `textarea` (and keeps `.btn:focus-visible`) drawing an explicit outline
+   >=2px or non-empty box-shadow; keyboard Tab order must reach the main
+   logging controls plus disclosure triggers without a focus trap, and no
+   positive `tabindex` may be introduced. Busy manual Add announces a busy
+   message (`Adding…`/`Saving…`) through the polite live region while
+   in-flight, errors stay `role="alert"`, and successful adds announce
+   `added`.
+6. **Test harness / regression (P9-AC-6/P9-T1/T2):** Phase 9 unit/structural
+   tests live in `tests/phase9-layout-controls.test.mjs`; e2e lives in
+   `e2e/phase9.spec.ts` under the new `phase9` Playwright project (port
+   3109, `NEXT_DIST_DIR=.next-e2e/phase9`, tsconfig `.next-e2e/phase9` type
+   paths added). Existing Phase 1–8 e2e specs that interact with History &
+   Trends, TDEE calculator or Settings (e.g. Phase 1 TDEE, Phase 2 Settings,
+   Phase 4/5/7/verify-fixes) must be updated during implementation to expand
+   the matching disclosure first; do not weaken their functional assertions.
+   Existing Phase 1 test expecting the `Manual entry` heading visible by
+   default stays satisfied because Manual entry remains expanded below
+   entries. Runtime dependencies stay exactly `barcode-detector`, `next`,
+   `react`, `react-dom`; migrations stay `0001`–`0004`; scripts
+   `gate`/`test:e2e`/`audit:secrets`/`test:perf`/`test` stay wired.
+   Implementer runs `npm run gate`, `npm run test:e2e`,
+   `npm run audit:secrets`, `npm run test:perf` and records evidence in
+   TASKS.md; deferred physical/device checks below are never recorded as
+   passed.
+
+### Phase 9 manual validation (deferred, user-executed; never recorded as passed in this run)
+
+- **P9-MV-1:** On a physical Samsung Galaxy S26 Plus (and at 360px/412px in
+  Firefox Android primary, Chrome Android, Brave Android), confirm the daily
+  flow layout (entries below hero), collapsed default panels, single-row
+  bottom bar without wrapping or horizontal scroll, and 44px thumb targets
+  feel usable one-handed.
+- **P9-MV-2:** Visual check of selected segmented pill fills and new-entry
+  highlight in light, dark and AMOLED true-black system themes, plus OS
+  "Remove animations"/reduced-motion setting (highlight still visible, no
+  motion).
+- **P9-MV-3:** Screen-reader spot-check (TalkBack/VoiceOver or NVDA) of
+  disclosure `aria-expanded` announcements, live "added"/busy/error regions,
+  focus rings and keyboard order.
+- **P9-MV-4:** Live/cloud Supabase + Vercel deployment spot-check remains
+  deferred to the user; never recorded as passed here.
+
+**Red-by-design acceptance tests (Phase 9, at HEAD `8964f8f`):**
+
+- `node --test tests/phase9-layout-controls.test.mjs`: 2 tests, 0 pass /
+  2 fail, both on expected assertions:
+  - CSS contract test: missing `.composer-actions` non-wrapping row rule
+    (plus `.segmented-group`, filled selected pill, new-entry highlight +
+    reduced-motion, and shared form-control `:focus-visible` rules);
+  - structure/baseline test: only 1 `aria-expanded` control in Dashboard
+    (Favorites & Recent) instead of the 4 required disclosure controls;
+    `.composer-actions`, `.segmented-group`, `data-entry-new`/`.entry-new`,
+    `aria-controls` and shared focus rules are also absent (baseline
+    dependency/migration/script/manual-validation sections are present).
+- Full `npm test` at HEAD `8964f8f` + red tests: 148 tests, **146 pass /
+  2 fail** — all 146 pre-existing Phase 1–8 unit/structural tests stay green;
+  only the 2 new Phase 9 tests are red.
+- `npx playwright test --project=phase9`: 9 tests, **1 pass / 8 fail**, all
+  failing on expected assertions:
+  - P9-AC-1: gamification `SECTION` and `Favorites & Recent` `BUTTON` appear
+    between hero and entries; History/TDEE/Settings disclosure buttons absent;
+  - P9-AC-2: `.composer-actions` row absent (controls still wrap to a second
+    row);
+  - P9-AC-3: 7/30-day buttons not wrapped in `role="group"` `.segmented-group`;
+  - P9-AC-4 highlight: newly added manual entry card lacks
+    `data-entry-new="true"`/`.entry-new` highlight (and manual add live text
+    is "Entry saved." without "added");
+  - P9-AC-4 toast: passes at HEAD (`1 passed` — Undo toast already sits above
+    composer at 360/412 via Phase 6 contract; retained as regression guard);
+  - P9-AC-5 accessible sweep: Change passcode inputs lack accessible names
+    (placeholder only); Settings not collapsed; 360/412 expanded states not
+    yet verified;
+  - P9-AC-5 focus/keyboard: Tab order has no History & Trends / TDEE
+    calculator / Settings disclosure triggers (panels not collapsed; inputs
+    lack explicit `:focus-visible` rings);
+  - P9-AC-6 collapsed flows: History/TDEE/Settings disclosure triggers absent;
+  - P9-AC-6 expanded flows: disclosure triggers absent before expanding.
+- Full `npm run test:e2e` at HEAD `8964f8f` + Phase 9 spec/config: **61
+  passed / 8 failed** — all 60 pre-existing Phase 1–8 e2e tests remain green
+  (plus the P9-AC-4 toast regression test); only the 8 new red Phase 9 specs
+  fail as listed above.
+- `npm run lint` 0 errors and `npm run typecheck` PASS with the new spec and
+  config. `npm run audit:secrets` PASS (137 files scanned, `.next/static` OK).
+  `npm run gate` is expected red at `/acceptance` only because the new Phase 9
+  tests are intentionally failing; `npm run test:perf` is not rerun at
+  acceptance (no production code changed; verified PASS at `8964f8f`).
+- Deferred manual validations (`P9-MV-1`..`P9-MV-4`) remain user-executed and
+  are not recorded as passed.
+
 ## Phase 10 tasks (planned 2026-12-23)
 
 - [ ] **P10-T1 Lazy-load barcode decoder** (P10-AC-1): dynamically import the

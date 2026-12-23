@@ -945,6 +945,91 @@ detail in `TASKS.md`, "Phase 7 acceptance contract (2026-12-24)"):
    gate`, `npm run test:e2e`, `npm run audit:secrets` and `npm run test:perf`
    pass.
 
+### Phase 9 acceptance criteria (refined 2026-12-24 at `/acceptance`)
+
+The planned criteria above remain in force. Acceptance tests
+(`tests/phase9-layout-controls.test.mjs`, `e2e/phase9.spec.ts`) pin these
+precise, non-contradictory contracts (full detail in `TASKS.md`, "Phase 9
+acceptance contract (2026-12-24)"):
+
+1. **P9-AC-1 (refined):** In the rendered dashboard DOM at a phone viewport,
+   the entries region (`section[aria-label="Entries for the day"]`) is the
+   first section after the calorie hero/macros section: no `<section>`,
+   heading, `<form>`, button, link, input, select, textarea or nav element
+   renders between them, and entries precede Manual entry, Favorites &
+   Recent, History & Trends, TDEE calculator and Settings. History & Trends,
+   TDEE calculator and Settings each have an accessible disclosure button
+   (accessible names `History & Trends`, `TDEE calculator…`, `Settings`) with
+   `aria-expanded="false"` and `aria-controls` pointing to an existing hidden
+   panel element while collapsed; their charts/controls are not visible by
+   default. Keyboard Enter/Space toggles each disclosure, expanded panels
+   restore the full existing controls (chart, Calculate, My Food Defaults,
+   Theme), and the fully expanded page scroll height is at least 100px taller
+   than the collapsed default.
+2. **P9-AC-2 (refined):** The fixed `.composer` contains a `.composer-actions`
+   flex row (`flex-wrap: nowrap`) with the five controls in left-to-right DOM
+   order: Manual (`<a href="#manual-entry" class="btn btn-secondary">`),
+   Estimate (`btn btn-primary`), Photo, Barcode and Voice (all consistent
+   `btn btn-secondary`). At 360x800 and 412x915 their centres align on one row
+   (<=4px spread), each target is >=44x44px, labels use `white-space: nowrap`,
+   Voice shares the Photo/Barcode row, all boxes stay inside the viewport,
+   the page has no horizontal overflow, and `main` bottom padding is at least
+   the composer height + 12px. Photo/Barcode/Voice keep identical class sets;
+   the `Force web search` toggle remains inside `.composer`; `globals.css`
+   defines `.composer-actions` and `.composer-actions .btn` nowrap labels.
+3. **P9-AC-3 (refined):** The 7/30-day buttons and Label/Meal-photo buttons
+   keep `aria-pressed` button semantics and are each wrapped in a
+   `.segmented-group` container with `role="group"` and a non-empty
+   accessible label. Selected/unselected pills are operable by keyboard
+   (Space/Enter toggles selection) and show a filled, non-transparent
+   background distinct from the unselected pill (contrast >=1.5) with
+   selected text contrast >=3 in light, dark and system-dark/AMOLED
+   (`prefers-color-scheme: dark`) contexts; selected state is not conveyed by
+   bold text alone.
+4. **P9-AC-4 (refined):** A newly added (manual), confirmed (Preview &
+   Confirm) or re-logged canonical entry card carries
+   `data-entry-new="true"` (or `.entry-new`) immediately after it appears,
+   has a visible highlight (motion and/or a static background/border/
+   box-shadow/outline distinct from a normal entry), clears the marker within
+   6 seconds, and writes a polite live-region message containing "added"
+   (case-insensitive). Optimistic pending rows keep `data-pending="true"`,
+   `aria-busy="true"` and a visible pending indicator (spinner/busy label or
+   opacity < 1). Under `prefers-reduced-motion: reduce`, the highlight has no
+   animation/transition timing (<=0.01s/none) but retains a static visual
+   cue; `globals.css` defines the highlight static cue + transition/animation
+   and disables motion for the highlight selector in the reduced-motion
+   media block. The `.toast` Undo toast sits above the fixed composer without
+   overlapping at 360x800 and 412x915, stays in the viewport and its Undo
+   button remains clickable.
+5. **P9-AC-5 (refined):** At 360x800 and 412x915, across the default
+   dashboard, expanded History/TDEE/Settings, Favorites & Recent, Photo,
+   Barcode, day-entry actions, Edit form, Preview & Confirm and Correct with
+   AI: every visible interactive control has a non-empty accessible name
+   (label/aria-label/aria-labelledby/text; placeholder alone is not accepted),
+   an effective >=44x44px touch target (or >=44x44 label), and the page has
+   no horizontal overflow. No positive `tabindex` exists; Tab order reaches
+   the main logging flow controls (Meal description, Estimate, Manual, Photo,
+   Barcode, Voice, Manual entry Name/Add entry) and the three disclosure
+   triggers without a focus trap; every keyboard-focused interactive control
+   draws a visible `:focus-visible` ring (explicit outline >=2px or non-empty
+   box-shadow; `globals.css` covers `input`, `select` and `textarea` in
+   addition to `.btn`). Busy states expose disabled + `aria-busy="true"` and
+   a polite live busy message (including manual Add), errors show
+   `role="alert"` plus a live error message, and successful adds announce
+   "added".
+6. **P9-AC-6 (refined):** `tests/phase9-layout-controls.test.mjs` and
+   `e2e/phase9.spec.ts` encode the contracts above; `e2e/phase9.spec.ts` runs
+   under the `phase9` Playwright project (dev port `3109`,
+   `NEXT_DIST_DIR=.next-e2e/phase9`, tsconfig type paths added). Collapsed
+   layout flows (Preview & Confirm, correction, Favorites save/re-log, Undo)
+   and expanded layout flows (History & Trends 7/30 chart + CSV/JSON export,
+   TDEE Calculate + Set as my daily goal, Settings save) remain functional
+   with the three disclosures present. Runtime `dependencies` stay exactly
+   `barcode-detector`, `next`, `react`, `react-dom`; `supabase/migrations`
+   stay `0001`–`0004`; `gate`/`test:e2e`/`audit:secrets`/`test:perf`/`test`
+   stay wired; manual physical/theme/device checks remain deferred in
+   `TASKS.md` and are never recorded as passed here.
+
 ### Phase 10 acceptance criteria (planned 2026-12-23 at `/plan`)
 
 1. **P10-AC-1 (Lazy barcode bundle; P10-T1):** The barcode decoder library
