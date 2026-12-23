@@ -349,10 +349,14 @@ bring Preview & Confirm or Correct with AI into view.
   toast placement; full `npm run gate` + e2e + secrets audit + perf.
 - Manual: phone viewport spot-check of press/busy/feedback states.
 
-## Phase 7: Server-rendered dashboard and single-request writes
+## Phase 7: Server-rendered dashboard and single-request writes [DONE]
 
-Status: Planned 2026-12-23 (tasks P7-T1–P7-T4 in `TASKS.md`, criteria
-P7-AC-1..P7-AC-8 in `SPEC.md`). Depends on Phase 6 Verify PASS.
+Status: **Completed** — verified `PASS` at commit `0ba7b74` (2026-12-24;
+verification report: `.pipeline/verify-0ba7b74.md`; 0 open findings).
+Verified P7-AC-1..P7-AC-8; P7-T1–P7-T4 implemented and marked complete in
+`TASKS.md` from that verified evidence. Six non-blocking advisories are
+recorded in the verification report. Manual physical-device/live-cloud checks
+remain user-executed and are not recorded as passed.
 
 ### Outcome
 

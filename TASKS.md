@@ -218,13 +218,13 @@ Validation commands and results:
 
 ## Phase 7 tasks (planned 2026-12-23)
 
-- [ ] **P7-T1 Server-render the initial dashboard** (P7-AC-1): load the
+- [x] **P7-T1 Server-render the initial dashboard** (P7-AC-1): load the
   authenticated initial day + trends snapshot in `src/app/page.tsx` (server)
   using the shared loader and pass it as initial props to `Dashboard`;
   remove the initial `Loading…` empty screen and the client mount
   `getDay`/`getTrendsView` duplicate fetch; keep theme/auth behavior and
   hydration correct.
-- [ ] **P7-T2 Shared server data layer, parallel/deduped reads, batching and
+- [x] **P7-T2 Shared server data layer, parallel/deduped reads, batching and
   write responses** (P7-AC-2, P7-AC-3, P7-AC-5): add a server data layer that
   loads settings, snapshots, current goal, entries and gamification inputs
   once per request (parallel independent reads) and reuses them; make every
@@ -234,14 +234,14 @@ Validation commands and results:
   auto-recalc) return the updated day/trends snapshot(s) in the same
   response; batch multi-item group+entries inserts and resolve/materialise
   the target snapshot once per date while preserving partial-failure cleanup.
-- [ ] **P7-T3 Client single-request writes, optimistic rows and per-date cache**
+- [x] **P7-T3 Client single-request writes, optimistic rows and per-date cache**
   (P7-AC-4, P7-AC-6, P7-AC-7): replace post-write `refresh()` reloads with the
   mutation responses; Add/Confirm/Re-log complete with one client request;
   show optimistic pending rows for add/re-log immediately, reconcile on
   success, roll back and preserve input/error on failure; cache day views by
   date in client memory, display cached dates immediately and keep the cache
   updated from write responses; maintain double-submit protection.
-- [ ] **P7-T4 Regression and validation evidence** (P7-AC-8): counted-backend
+- [x] **P7-T4 Regression and validation evidence** (P7-AC-8): counted-backend
   tests for deduped/parallel reads, batched inserts and bounded writes;
   server-render/HTML assertions; Playwright request-count and optimistic
   rollback tests; run `npm run gate`, `npm run test:e2e`,
@@ -420,6 +420,20 @@ Validation commands and results:
 - Deferred manual checks (not run here): physical S26 Plus / real-browser
   spot-check of optimistic pending-row feel and single-request write latency
   and live/cloud checks per `RELEASE_CHECKLIST.md`.
+
+
+### Phase 7 verification evidence (2026-12-24, Factory Lead)
+
+Independent Verifier graded HEAD `0ba7b74` read-only: **PASS** (0 blocking,
+0 material-gap; 6 non-blocking advisory findings) — report
+`.pipeline/verify-0ba7b74.md`. Independently proved `npm run gate` (136/136
+unit), `npm run test:e2e` (58/58 across phase1–phase7), `npm run
+audit:secrets`, `npm run test:perf`, and a clean secrets grep of
+`.next/static/`. P7-AC-1..P7-AC-8 PASS; P7-T1–P7-T4 marked complete from that
+verified evidence. Advisories (including uncached-date double navigation
+request, cross-date Undo cache edge, and other-date cached trends lag) remain
+non-blocking. Manual physical-device/live-cloud checks remain user-executed
+and are not recorded as passed.
 
 ## Phase 8 tasks (planned 2026-12-23)
 
