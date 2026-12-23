@@ -640,6 +640,69 @@ double-submit protection:
    persistence contracts, unit tests, e2e suites, secrets audit and
    production build remain green; no runtime dependency is added.
 
+### Phase 6 acceptance criteria (refined 2026-12-23 at `/acceptance`)
+
+The planned criteria above remain in force. Acceptance tests
+(`tests/phase6-controls.test.mjs`, `e2e/phase6.spec.ts`) pin these precise,
+non-contradictory contracts (full detail in `TASKS.md`, "Phase 6 acceptance
+contract (2026-12-23)"):
+
+1. **P6-AC-1 (refined):** `src/app/globals.css` defines `.btn` (base
+   min-height >= 44px, shared radius/typography, short 1–300ms transition) and
+   the variants `.btn-primary`, `.btn-secondary`, `.btn-ghost`,
+   `.btn-destructive`, `.btn-segmented`; `.btn:active` moves inward
+   (`translateY(>=1px)` + `scale(<1)` or an inset `box-shadow`);
+   `.btn:focus-visible` draws an outline >= 2px or a box-shadow ring;
+   `.btn:disabled` and `.btn[aria-busy="true"]` dim with opacity < 1 and block
+   interaction (`pointer-events: none` or `cursor: not-allowed`);
+   `.btn-segmented[aria-pressed="true"]` (or `[aria-selected="true"]`) has a
+   distinct selected fill; `@media (prefers-reduced-motion: reduce)` removes
+   transition and animation timing; a shared `input, select, textarea` rule
+   sets min-height >= 44px. Every `<button>` and `<a>` in `Dashboard.tsx`
+   carries a `.btn` class (no `#2da44e` inline control colors), and every
+   `aria-pressed` segmented control carries `.btn-segmented`.
+2. **P6-AC-2 (refined):** At 412x915 every visible interactive control
+   (button, link, input, select, textarea, role=button/checkbox/tab, summary)
+   has an effective target >= 44x44 CSS px, or its wrapping/associated label
+   is >= 44x44, in the default dashboard, day-entry actions, Edit form,
+   Favorites & Recent, Photo, Barcode, Preview & Confirm and Correct with AI
+   panels; the page has no horizontal overflow.
+3. **P6-AC-3 (refined):** While in flight, each listed control is `disabled`,
+   has `aria-busy="true"`, and shows a visible busy label different from its
+   idle text or a spinner element (`[data-spinner]`, `.spinner` or
+   `[role="progressbar"]`); the Voice recording section sets
+   `aria-busy="true"` with a busy label/spinner while transcribing. A
+   synchronous double tap produces exactly one request/one saved entry for
+   Estimate, Confirm & Save, Add entry, Re-log (server-action POST count 1),
+   barcode lookup, Analyze photo, Correct and Retry transcription; Delete,
+   Undo and Save to Favorites expose busy/disabled states. Idle accessible
+   names used by existing e2e tests stay unchanged; only busy labels change
+   while in flight.
+4. **P6-AC-4 (refined):** Estimate is disabled when the trimmed meal
+   description is empty and while estimating. Manual Add and Edit validate on
+   submit (not by silently blocking submission), show an inline `role="alert"`
+   error for invalid/missing fields or server failures, preserve inputs and
+   never lose saved/optimistic state; other forms keep their inline
+   `role="alert"` errors.
+5. **P6-AC-5 (refined):** After Estimate succeeds, Preview & Confirm is
+   scrolled into view (its top inside the phone viewport) and receives focus
+   (focus inside the section/heading); opening Correct with AI likewise
+   scrolls and focuses its panel. Cancel and Retry work via keyboard
+   (focus + Enter).
+6. **P6-AC-6 (refined):** A persistent `aria-live="polite"` status region
+   announces busy (e.g. estimating), success (preview/ready/complete/done) and
+   error (fail/error/could not/unable/try again) outcomes. The fixed bottom
+   composer carries the `.composer` class and publishes its dynamic height as
+   `--composer-height`; the Undo toast carries `.toast` and is positioned with
+   `bottom: calc(...var(--composer-height)...)` so at 412x915 the toast bottom
+   is above the composer top, stays inside the viewport and its Undo button is
+   clickable.
+7. **P6-AC-7 (refined):** `package.json` runtime `dependencies` stay exactly
+   `barcode-detector`, `next`, `react`, `react-dom` (no new runtime
+   dependency), `supabase/migrations` stay at `0001`–`0004`, the
+   `gate`/`test:e2e`/`audit:secrets`/`test:perf` scripts remain wired, and
+   existing Phase 1–5 tests/e2e remain green without weakening.
+
 ### Phase 7 acceptance criteria (planned 2026-12-23 at `/plan`)
 
 1. **P7-AC-1 (Server-rendered first day; P7-T1/T2):** `src/app/page.tsx`

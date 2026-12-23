@@ -45,7 +45,9 @@
     ".next-e2e/phase4/types/**/*.ts",
     ".next-e2e/phase4/dev/types/**/*.ts",
     ".next-e2e/phase5/types/**/*.ts",
-    ".next-e2e/phase5/dev/types/**/*.ts"
+    ".next-e2e/phase5/dev/types/**/*.ts",
+    ".next-e2e/phase6/types/**/*.ts",
+    ".next-e2e/phase6/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -101,6 +101,88 @@ criteria and required validation pass.
   `npm run test:perf`; record evidence in TASKS.md; fix regressions without
   weakening existing acceptance tests.
 
+### Phase 6 acceptance contract (2026-12-23)
+
+Contracts adopted at `/acceptance` (amend with SPEC.md together if
+`/implement` or `/verify` disagrees):
+
+1. **Control classes (`src/app/globals.css`, `Dashboard.tsx`):** base `.btn`
+   plus `.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-destructive`,
+   `.btn-segmented`. `.btn` sets min-height >= 44px and a 1–300ms transition;
+   `:active` uses `translateY(>=1px)` + `scale(<1)` or an inset box-shadow;
+   `:focus-visible` uses an outline >= 2px or box-shadow ring; `:disabled` and
+   `[aria-busy="true"]` use opacity < 1 plus `pointer-events: none` or
+   `cursor: not-allowed`; `.btn-segmented[aria-pressed="true"]` (or
+   `aria-selected`) has a distinct selected fill; the reduced-motion media
+   query disables transition and animation timing. Shared
+   `input, select, textarea` rule sets min-height >= 44px. Every `<button>`
+   and `<a>` in `Dashboard.tsx` has a `.btn` class (no `#2da44e` inline
+   control colors); `aria-pressed` segmented controls (photo mode, 7/30-day
+   window) use `.btn-segmented`.
+2. **Touch targets:** effective target >= 44x44 CSS px (control rect, or
+   wrapping/associated label rect >= 44x44) at 412x915 in every dashboard
+   state listed in P6-AC-2; no horizontal page overflow.
+3. **Busy states:** while a request/action is in flight the control is
+   `disabled`, has `aria-busy="true"`, and renders a visible busy label
+   different from its idle text (e.g. "Estimating…", "Saving…", "Adding…",
+   "Re-logging…", "Looking up…", "Analyzing…", "Correcting…", "Deleting…",
+   "Undoing…", "Retrying…") or a spinner element (`[data-spinner]`,
+   `.spinner`, `[role="progressbar"]`). Idle accessible names stay exactly as
+   today ("Estimate", "Confirm & Save", "Add entry", "Re-log", "Delete",
+   "Undo", "Save to Favorites", "Look up barcode", "Analyze photo", "Correct",
+   "Retry transcription", "Retry"). The Voice recording section sets
+   `aria-busy="true"` with busy text/spinner while transcribing; Retry
+   transcription is disabled/aria-busy while retrying. Handlers use in-flight
+   refs + disabled state so a synchronous double tap yields exactly one
+   request/one saved entry for Estimate, Confirm & Save, Add entry, Re-log,
+   barcode lookup, Analyze photo, Correct and Retry transcription; Delete,
+   Undo and Save to Favorites expose busy/disabled states.
+4. **Validation:** Estimate is disabled when `mealText.trim()` is empty or
+   while estimating. Manual Add and Edit validate on submit and show an inline
+   `role="alert"` error while preserving inputs (do not rely on native
+   `required` blocking or silently disabled submit); server failures (aborted
+   server-action POST) are caught and shown as inline `role="alert"` with
+   inputs preserved and no entry saved/lost.
+5. **Scroll/focus:** after Estimate success, Preview & Confirm's top is inside
+   the phone viewport and focus is inside the panel (panel/heading
+   `tabIndex={-1}` or first field/button); opening Correct with AI scrolls and
+   focuses its panel the same way. Cancel/Retry work via focus + Enter.
+6. **Feedback surfaces:** one persistent polite status region
+   (`aria-live="polite"`, e.g. `role="status"`) whose text announces busy
+   (contains e.g. "estimating"), success (preview/ready/complete/done/success)
+   and error (fail/error/could not/unable/try again). The fixed bottom bar has
+   class `.composer` and sets `--composer-height` from its measured dynamic
+   height (ResizeObserver or equivalent); the Undo toast has class `.toast`
+   with `bottom: calc(... var(--composer-height) ...)` so at 412x915 the toast
+   bottom is <= composer top, the toast is inside the viewport and its Undo
+   button is clickable. Keep the "Entry deleted." text and Undo button.
+7. **Regression/static:** runtime `dependencies` in `package.json` stay
+   exactly `barcode-detector`, `next`, `react`, `react-dom`;
+   `supabase/migrations` stay `0001`–`0004`; scripts `gate`, `test:e2e`,
+   `audit:secrets`, `test:perf` stay wired; existing Phase 1–5 tests/e2e are
+   not weakened.
+8. **Test harness:** Phase 6 e2e lives in `e2e/phase6.spec.ts` under the
+   `phase6` Playwright project on dev-server port `3106`
+   (`NEXT_DIST_DIR=.next-e2e/phase6`). Static/structural tests live in
+   `tests/phase6-controls.test.mjs` (`npm test` includes them).
+
+**Red-by-design acceptance tests (Phase 6, at plan commit `1815a18`):**
+
+- `node --test tests/phase6-controls.test.mjs`: 3 failed on expected
+  assertions (`.btn` missing in globals.css, inline `#2da44e`/unstyled controls
+  in Dashboard.tsx, no `aria-live="polite"`), 1 passed (P6-AC-7 baseline:
+  dependencies/migrations/scripts unchanged). Full `npm test`: 130 tests,
+  127 pass / 3 fail (existing 126 stay green).
+- `npx playwright test --project=phase6`: 10/10 failed on expected assertions
+  (missing `.btn` classes, disabled empty Estimate, busy/aria-busy states,
+  missing aria-live region, missing inline role=alert, no scroll/focus to
+  Preview & Confirm / Correct, toast overlap, double-submit request counts).
+- Baseline before Phase 6 tests: `npm test` 126/126 green; `npm run test:e2e`
+  39/39 green (1.5m).
+- Manual validation (deferred, user-executed): physical S26 Plus spot-check of
+  pressed/busy/feedback states in Firefox Android, Chrome and Brave per
+  `RELEASE_CHECKLIST.md`; never recorded as passed here.
+
 ## Phase 7 tasks (planned 2026-12-23)
 
 - [ ] **P7-T1 Server-render the initial dashboard** (P7-AC-1): load the

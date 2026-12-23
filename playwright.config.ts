@@ -45,6 +45,12 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
     },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase6 npm run dev -- -p 3106",
+      url: "http://localhost:3106/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
   ],
   projects: [
     {
@@ -71,6 +77,11 @@ export default defineConfig({
       name: "phase5",
       testMatch: /phase5\.spec\.ts/,
       use: { baseURL: "http://localhost:3105" },
+    },
+    {
+      name: "phase6",
+      testMatch: /phase6\.spec\.ts/,
+      use: { baseURL: "http://localhost:3106" },
     },
   ],
 });
