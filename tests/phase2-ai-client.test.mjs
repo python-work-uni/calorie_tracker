@@ -150,6 +150,47 @@ test("AC-5/AC-34/P2-T1: primary success makes exactly 1 call to the primary chat
   assert.deepEqual(result.data, validPayload);
 });
 
+test("AC-5/P2-T1: OpenCode Go requests send a stable x-opencode-session and app user agent", async () => {
+  const { callAiStructured } = await loadModule("../src/lib/ai/client.ts", [
+    "callAiStructured",
+  ]);
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url: String(url), headers: init.headers });
+    return jsonResponse(openAiBody(validPayload));
+  };
+  const headerValue = (headers, name) => {
+    if (!headers) return undefined;
+    if (typeof headers.get === "function") return headers.get(name) ?? undefined;
+    if (Array.isArray(headers)) {
+      return headers.find(([k]) => String(k).toLowerCase() === name)?.[1];
+    }
+    const match = Object.entries(headers).find(([k]) => k.toLowerCase() === name);
+    return match?.[1];
+  };
+  await callAiStructured({ messages }, { fetchImpl, env: envWithKeys, sessionKey: "session-alpha" });
+  await callAiStructured({ messages }, { fetchImpl, env: envWithKeys, sessionKey: "session-alpha" });
+  await callAiStructured({ messages }, { fetchImpl, env: envWithKeys, sessionKey: "session-beta" });
+  const first = headerValue(calls[0].headers, "x-opencode-session");
+  const second = headerValue(calls[1].headers, "x-opencode-session");
+  const other = headerValue(calls[2].headers, "x-opencode-session");
+  assert.ok(
+    typeof first === "string" && first.length >= 16,
+    "OpenCode Go requests must send a non-trivial x-opencode-session header"
+  );
+  assert.equal(first, second, "x-opencode-session must stay stable for the same session");
+  assert.notEqual(first, other, "different sessions must get different routing ids");
+  assert.ok(
+    !first.includes(PRIMARY_KEY) && !first.includes("session-alpha"),
+    "the routing id must not expose the API key or raw session key"
+  );
+  assert.equal(
+    headerValue(calls[0].headers, "user-agent"),
+    "calorie-tracker-pwa/1.0",
+    "requests must identify the app with its own user agent"
+  );
+});
+
 test("AC-34/P2-T1: primary timeout triggers exactly 1 fallback retry on OpenRouter (2 calls total)", async () => {
   const { callAiStructured } = await loadModule("../src/lib/ai/client.ts", [
     "callAiStructured",

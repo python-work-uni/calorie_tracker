@@ -557,7 +557,7 @@ together if a different shape is chosen):
    `{ status, context, noWebResult, results }` with `status` one of
    `skipped|ok|empty|error` and never throws on search failure. Tavily:
    `https://api.tavily.com/search`, `max_results <= 5`, AbortSignal (U5 6s).
-   Firecrawl: `https://api.firecrawl.dev/v1/scrape`, at most 1 URL (6s/8s
+   Firecrawl: `https://api.firecrawl.dev/v2/scrape`, at most 1 URL (6s/8s
    U5 timeouts), full returned `context <= 4000` chars.
 5. **Prompts:** `buildEstimatePrompt({ text, foodDefaults, webContext })`
    and `buildCorrectionPrompt({ entry, correctionText, foodDefaults,

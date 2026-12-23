@@ -158,8 +158,8 @@ test("AC-33/U5/P2-T2: sparse Tavily snippets trigger Firecrawl for at most 1 URL
   const firecrawlCalls = calls.filter((c) => c.url.includes("api.firecrawl.dev"));
   assert.equal(firecrawlCalls.length, 1, "sparse snippets must trigger exactly one selective Firecrawl scrape");
   assert.ok(
-    firecrawlCalls[0].url.startsWith("https://api.firecrawl.dev/v1/scrape"),
-    "Firecrawl scrape must use https://api.firecrawl.dev/v1/scrape"
+    firecrawlCalls[0].url.startsWith("https://api.firecrawl.dev/v2/scrape"),
+    "Firecrawl scrape must use https://api.firecrawl.dev/v2/scrape"
   );
   const scrapedUrls = firecrawlCalls[0].body.urls ?? (firecrawlCalls[0].body.url ? [firecrawlCalls[0].body.url] : []);
   assert.equal(scrapedUrls.length, 1, "U5 caps Firecrawl at max 1 URL per request");

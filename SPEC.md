@@ -181,7 +181,7 @@ and contract details in `TASKS.md`, "Phase 2 acceptance tests"):
    supermarket products and takeaway chains (case-insensitive), skips basic
    whole foods, and `forceWebSearch=true` always searches. Tavily runs at
    `https://api.tavily.com/search` with max 5 results; Firecrawl runs at
-   `https://api.firecrawl.dev/v1/scrape` only when snippets lack
+   `https://api.firecrawl.dev/v2/scrape` only when snippets lack
    kcal/kJ + macros, for at most 1 URL, truncated to 4000 chars. Empty,
    error, timeout, and missing-key searches return `noWebResult: true`
    with `context: null`, never throw; skipped searches return

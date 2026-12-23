@@ -26,7 +26,7 @@ export interface SearchWebDeps {
 }
 
 const TAVILY_URL = "https://api.tavily.com/search";
-const FIRECRAWL_URL = "https://api.firecrawl.dev/v1/scrape";
+const FIRECRAWL_URL = "https://api.firecrawl.dev/v2/scrape";
 const TAVILY_TIMEOUT_MS = 6000;
 const FIRECRAWL_TIMEOUT_MS = 8000;
 const MAX_RESULTS = 5;

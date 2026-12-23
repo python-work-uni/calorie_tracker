@@ -5,6 +5,7 @@
 // plain-language error that never contains API-key values. An injectable
 // fetch transport keeps automated tests fully offline (no live keys).
 
+import { createHash, randomUUID } from "node:crypto";
 import { providerApiKey, resolveAiConfig, type AiSettingsOverride, type ProviderSummary } from "./config.ts";
 
 export interface AiMessage {
@@ -84,6 +85,17 @@ function parseMessageContent(payload: unknown): unknown {
   throw new Error("AI provider returned no structured content.");
 }
 
+// OpenCode Go routes requests by session and expects a stable, opaque
+// x-opencode-session value per conversation (not derived from the API key).
+function opencodeSessionId(sessionKey: string | undefined): string {
+  const key = sessionKey?.trim();
+  if (!key) return randomUUID();
+  return createHash("sha256")
+    .update(`calorie-tracker-opencode-session:${key}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
 async function attemptProvider(
   summary: ProviderSummary,
   apiKey: string,
@@ -95,12 +107,17 @@ async function attemptProvider(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      authorization: `Bearer ${apiKey}`,
+      "user-agent": "calorie-tracker-pwa/1.0",
+    };
+    if (summary.provider === "opencode_go") {
+      headers["x-opencode-session"] = opencodeSessionId(deps.sessionKey);
+    }
     const res = await fetchImpl(`${summary.baseUrl}/chat/completions`, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify({
         model: summary.model,
         messages: request.messages,
