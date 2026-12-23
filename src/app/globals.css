@@ -141,6 +141,11 @@ input[type="radio"] {
   border-color: var(--border);
   color: var(--fg);
   border-radius: 999px;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
 }
 
 .btn-segmented[aria-pressed="true"],
@@ -148,6 +153,68 @@ input[type="radio"] {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
+}
+
+/* P9-AC-3: segmented pill group wrapper keeps paired controls on one row. */
+.segmented-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.segmented-group .btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+}
+
+/* P9-AC-2: bottom composer action row stays on one non-wrapping line. */
+.composer-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.composer-actions .btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+  padding: 10px 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (max-width: 370px) {
+  .composer-actions {
+    gap: 3px;
+  }
+
+  .composer-actions .btn {
+    padding: 10px 4px;
+    font-size: 12px;
+  }
+}
+
+.disclosure-toggle {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 17px;
+  padding: 10px 12px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* P9-AC-5: visible focus ring for form controls (not only buttons). */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .btn:active {
@@ -217,12 +284,19 @@ input[type="radio"] {
 @media (prefers-reduced-motion: reduce) {
   .btn,
   .spinner,
-  .toast {
+  .toast,
+  .entry-new,
+  [data-entry-new="true"] {
     transition: none !important;
     animation: none !important;
   }
 
   .btn:active {
+    transform: none;
+  }
+
+  .entry-new,
+  [data-entry-new="true"] {
     transform: none;
   }
 }
@@ -231,6 +305,30 @@ input[type="radio"] {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 14px;
+}
+
+/* P9-AC-4: brief highlight for newly added/re-logged/confirmed entries.
+   Static background/border/shadow cue stays visible under reduced motion. */
+.entry-new,
+[data-entry-new="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--card));
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  animation: entry-new-pop 0.35s ease-out;
+  transition:
+    background-color 300ms ease,
+    border-color 300ms ease,
+    box-shadow 300ms ease;
+}
+
+@keyframes entry-new-pop {
+  0% {
+    transform: scale(0.98);
+  }
+
+  100% {
+    transform: scale(1);
+  }
 }
 
 .hero-neutral {

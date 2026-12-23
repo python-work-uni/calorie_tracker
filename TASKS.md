@@ -833,6 +833,39 @@ Contracts adopted at `/acceptance` (amend with SPEC.md together if
 - Deferred manual validations (`P9-MV-1`..`P9-MV-4`) remain user-executed and
   are not recorded as passed.
 
+### Phase 9 implementation validation (2026-12-24, /implement)
+
+- **Implementation scope:** Today's entries section now renders directly after
+  the calorie hero/macros (gamification, Favorites & Recent and secondary
+  panels follow entries). History & Trends, TDEE calculator and Settings are
+  collapsed-by-default disclosure sections (`aria-expanded`/`aria-controls` with
+  hidden controlled panels, keyboard toggle unchanged). Bottom composer has a
+  single non-wrapping `.composer-actions` row (Manual secondary link, Estimate
+  primary, Photo/Barcode/Voice consistent secondary buttons) with `main`
+  padding tracking `--composer-height`. Window/photo toggles are wrapped in
+  labeled `.segmented-group` pill groups with immediate filled selected state.
+  Newly added/re-logged/confirmed entries get a brief
+  `data-entry-new="true"`/`.entry-new` highlight (reduced-motion static cue) and
+  polite "added" announcements; optimistic pending rows remain distinguishable;
+  Undo toast still clears the composer. Added shared form-control
+  `:focus-visible` rings and explicit accessible names for Change passcode
+  inputs.
+- **Existing e2e updates:** Phase 1/2/4/5/7 and verify-fixes-phase4 specs now
+  expand the matching History & Trends / TDEE calculator / Settings disclosure
+  before interacting; functional assertions were not weakened. Phase 9 tests
+  were not modified.
+- `npm run gate`: PASS — lint, typecheck, **148/148** unit/structural tests
+  (including `tests/phase9-layout-controls.test.mjs` 2/2 green), production
+  build.
+- `npm run test:e2e`: **69/69** passed (Phases 1–9; 9/9 Phase 9 specs green).
+- `npm run audit:secrets`: PASS (139 files scanned; `.next/static` OK).
+- `npm run test:perf`: PASS — all approved U5 budgets met offline on production
+  build.
+- `.next/static` secrets grep: PASS (no matches).
+- Deferred manual validations `P9-MV-1`..`P9-MV-4` remain user-executed and are
+  **not** recorded as passed; phase-completion marking in TASKS.md/ROADMAP.md
+  is left for Factory Lead after Independent Verifier PASS.
+
 ## Phase 10 tasks (planned 2026-12-23)
 
 - [ ] **P10-T1 Lazy-load barcode decoder** (P10-AC-1): dynamically import the

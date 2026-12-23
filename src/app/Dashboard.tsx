@@ -281,6 +281,11 @@ export default function Dashboard({
 }) {
   const [date, setDate] = useState<string>(() => initialDate ?? initialDay?.date ?? todayKey());
   const [day, setDay] = useState<DayView | null>(() => initialDay ?? null);
+  const dayRef = useRef<DayView | null>(day);
+  dayRef.current = day;
+  // Phase 9 (P9-AC-4): briefly mark newly added/re-logged entries.
+  const [newEntryIds, setNewEntryIds] = useState<Set<string>>(() => new Set());
+  const newEntryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Phase 8 (P8-AC-3): explicit loading state while an uncached date loads;
   // previous date's rows are hidden until the matching day view arrives.
   const [dayLoading, setDayLoading] = useState(false);
@@ -385,6 +390,26 @@ export default function Dashboard({
   const applySnapshot = useCallback((snapshot: DashboardSnapshot) => {
     if (!snapshot?.day?.date) return;
     const targetDate = snapshot.day.date;
+    const previousTargetDay =
+      dayRef.current?.date === targetDate ? dayRef.current : null;
+    if (previousTargetDay) {
+      const previousIds = new Set(previousTargetDay.entries.map((entry) => entry.id));
+      const addedIds = snapshot.day.entries
+        .filter((entry) => !previousIds.has(entry.id))
+        .map((entry) => entry.id);
+      if (addedIds.length > 0) {
+        setNewEntryIds((prev) => {
+          const next = new Set(prev);
+          for (const id of addedIds) next.add(id);
+          return next;
+        });
+        if (newEntryTimerRef.current) clearTimeout(newEntryTimerRef.current);
+        newEntryTimerRef.current = setTimeout(() => {
+          setNewEntryIds(new Set());
+          newEntryTimerRef.current = null;
+        }, 2800);
+      }
+    }
     snapshotVersionRef.current.set(
       targetDate,
       (snapshotVersionRef.current.get(targetDate) ?? 0) + 1,
@@ -555,6 +580,15 @@ export default function Dashboard({
       if (barcodeStreamRef.current) {
         for (const track of barcodeStreamRef.current.getTracks()) track.stop();
         barcodeStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (newEntryTimerRef.current) {
+        clearTimeout(newEntryTimerRef.current);
+        newEntryTimerRef.current = null;
       }
     };
   }, []);
@@ -1355,7 +1389,7 @@ export default function Dashboard({
   }
 
   return (
-    <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 200px" }}>
+    <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px calc(var(--composer-height, 120px) + 24px)" }}>
       <div
         aria-live="polite"
         aria-atomic="true"
@@ -1412,6 +1446,103 @@ export default function Dashboard({
           <MacroBar label="Carbs" value={totals.carbsG} goal={target.carbsG} />
           <MacroBar label="Fat" value={totals.fatG} goal={target.fatG} />
         </div>
+      </section>
+
+      {/* Day list (AC-17) */}
+      <section
+        style={{ marginTop: 16, display: "grid", gap: 10 }}
+        aria-label="Entries for the day"
+        aria-busy={dayLoading ? "true" : undefined}
+      >
+        {dayLoading ? (
+          <div
+            data-day-loading="true"
+            className="card"
+            style={{ padding: 12, display: "flex", alignItems: "center", gap: 8 }}
+          >
+            <Spinner />
+            <span className="muted">Loading entries…</span>
+          </div>
+        ) : visibleDay === null && pendingForDate.length === 0 ? (
+          <p className="muted">Loading entries…</p>
+        ) : rows.length === 0 && pendingForDate.length === 0 ? (
+          <p className="muted">No entries for this day yet. Use Manual entry below.</p>
+        ) : null}
+        {pendingForDate.map((pending) => (
+          <div
+            key={pending.tempId}
+            className="card"
+            data-pending="true"
+            aria-busy="true"
+            style={{ padding: 12, opacity: 0.75 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <strong>{pending.name}</strong>
+              <span>
+                {r0(pending.kcal)} kcal · P {r1(pending.proteinG)}g · C {r1(pending.carbsG)}g · F {r1(pending.fatG)}g
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
+              <Spinner />
+              {pending.busyLabel ?? "Saving…"}
+            </div>
+          </div>
+        ))}
+        {rows.map((row) =>
+          row.type === "single" ? (
+            <EntryRow
+              key={row.entry.id}
+              entry={row.entry}
+              isNew={newEntryIds.has(row.entry.id)}
+              onSnapshot={applySnapshot}
+              onDelete={() => onDelete(row.entry.id)}
+              onCorrect={() => startCorrection(row.entry)}
+              onSaveFavorite={async () => {
+                const result = await saveEntryToFavorites(row.entry.id, undefined, date, todayKey());
+                applySnapshot(result);
+                if (favoritesData !== null) {
+                  setFavoritesData((prev) =>
+                    prev ? { ...prev, favoriteMeals: [result.favorite, ...prev.favoriteMeals] } : prev,
+                  );
+                }
+              }}
+            />
+          ) : (
+            <div
+              key={row.groupId}
+              className={`card${row.entries.some((e) => newEntryIds.has(e.id)) ? " entry-new" : ""}`}
+              data-entry-new={row.entries.some((e) => newEntryIds.has(e.id)) ? "true" : undefined}
+              style={{ padding: 12 }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div className="muted" style={{ fontSize: 13 }}>
+                  <span suppressHydrationWarning>
+                    {new Date(row.entries[0].createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                  {" · "}
+                  {r0(row.entries.reduce((s, e) => s + e.kcal, 0))} kcal · P{" "}
+                  {r1(row.entries.reduce((s, e) => s + e.proteinG, 0))}g · C{" "}
+                  {r1(row.entries.reduce((s, e) => s + e.carbsG, 0))}g · F{" "}
+                  {r1(row.entries.reduce((s, e) => s + e.fatG, 0))}g
+                </div>
+                <GroupSaveButton
+                  onSave={async () => {
+                    const result = await saveGroupToFavorites(row.groupId, undefined, date, todayKey());
+                    applySnapshot(result);
+                    if (favoritesData !== null) {
+                      setFavoritesData((prev) =>
+                        prev ? { ...prev, favoriteMeals: [result.favorite, ...prev.favoriteMeals] } : prev,
+                      );
+                    }
+                  }}
+                />
+              </div>
+              {row.entries.map((e) => (
+                <EntryRow key={e.id} entry={e} onSnapshot={applySnapshot} onDelete={() => onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
+              ))}
+            </div>
+          )
+        )}
       </section>
 
       {/* Lightweight gamification strip (P4-T4/P4-T7, AC-32, U2) */}
@@ -1493,6 +1624,7 @@ export default function Dashboard({
           onBeginOptimistic={(drafts) => beginOptimistic(date, drafts)}
           onCommitOptimistic={commitOptimistic}
           onRollbackOptimistic={rollbackOptimistic}
+          onAnnounce={announce}
           onPantryRemoved={(id) =>
             setFavoritesData((prev) =>
               prev ? { ...prev, pantryItems: prev.pantryItems.filter((item) => item.id !== id) } : prev,
@@ -1534,23 +1666,25 @@ export default function Dashboard({
       {photoOpen ? (
         <section className="card" style={{ padding: 16, marginTop: 16 }}>
           <h2 style={{ marginTop: 0, fontSize: 17 }}>Photo capture</h2>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-segmented"
-              aria-pressed={photoMode === "label"}
-              onClick={() => setPhotoMode("label")}
-            >
-              Nutrition label
-            </button>
-            <button
-              type="button"
-              className="btn btn-segmented"
-              aria-pressed={photoMode === "meal"}
-              onClick={() => setPhotoMode("meal")}
-            >
-              Meal photo(s)
-            </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <div className="segmented-group" role="group" aria-label="Photo mode">
+              <button
+                type="button"
+                className="btn btn-segmented"
+                aria-pressed={photoMode === "label"}
+                onClick={() => setPhotoMode("label")}
+              >
+                Nutrition label
+              </button>
+              <button
+                type="button"
+                className="btn btn-segmented"
+                aria-pressed={photoMode === "meal"}
+                onClick={() => setPhotoMode("meal")}
+              >
+                Meal photo(s)
+              </button>
+            </div>
             <button type="button" className="btn btn-secondary" onClick={() => setPhotoOpen(false)}>
               Close photo panel
             </button>
@@ -1891,97 +2025,6 @@ export default function Dashboard({
         />
       ) : null}
 
-      {/* Day list (AC-17) */}
-      <section
-        style={{ marginTop: 16, display: "grid", gap: 10 }}
-        aria-label="Entries for the day"
-        aria-busy={dayLoading ? "true" : undefined}
-      >
-        {dayLoading ? (
-          <div
-            data-day-loading="true"
-            className="card"
-            style={{ padding: 12, display: "flex", alignItems: "center", gap: 8 }}
-          >
-            <Spinner />
-            <span className="muted">Loading entries…</span>
-          </div>
-        ) : visibleDay === null && pendingForDate.length === 0 ? (
-          <p className="muted">Loading entries…</p>
-        ) : rows.length === 0 && pendingForDate.length === 0 ? (
-          <p className="muted">No entries for this day yet. Use Manual entry below.</p>
-        ) : null}
-        {pendingForDate.map((pending) => (
-          <div
-            key={pending.tempId}
-            className="card"
-            data-pending="true"
-            aria-busy="true"
-            style={{ padding: 12, opacity: 0.75 }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <strong>{pending.name}</strong>
-              <span>
-                {r0(pending.kcal)} kcal · P {r1(pending.proteinG)}g · C {r1(pending.carbsG)}g · F {r1(pending.fatG)}g
-              </span>
-            </div>
-            <div className="muted" style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
-              <Spinner />
-              {pending.busyLabel ?? "Saving…"}
-            </div>
-          </div>
-        ))}
-        {rows.map((row) =>
-          row.type === "single" ? (
-            <EntryRow
-              key={row.entry.id}
-              entry={row.entry}
-              onSnapshot={applySnapshot}
-              onDelete={() => onDelete(row.entry.id)}
-              onCorrect={() => startCorrection(row.entry)}
-              onSaveFavorite={async () => {
-                const result = await saveEntryToFavorites(row.entry.id, undefined, date, todayKey());
-                applySnapshot(result);
-                if (favoritesData !== null) {
-                  setFavoritesData((prev) =>
-                    prev ? { ...prev, favoriteMeals: [result.favorite, ...prev.favoriteMeals] } : prev,
-                  );
-                }
-              }}
-            />
-          ) : (
-            <div key={row.groupId} className="card" style={{ padding: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <div className="muted" style={{ fontSize: 13 }}>
-                  <span suppressHydrationWarning>
-                    {new Date(row.entries[0].createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                  {" · "}
-                  {r0(row.entries.reduce((s, e) => s + e.kcal, 0))} kcal · P{" "}
-                  {r1(row.entries.reduce((s, e) => s + e.proteinG, 0))}g · C{" "}
-                  {r1(row.entries.reduce((s, e) => s + e.carbsG, 0))}g · F{" "}
-                  {r1(row.entries.reduce((s, e) => s + e.fatG, 0))}g
-                </div>
-                <GroupSaveButton
-                  onSave={async () => {
-                    const result = await saveGroupToFavorites(row.groupId, undefined, date, todayKey());
-                    applySnapshot(result);
-                    if (favoritesData !== null) {
-                      setFavoritesData((prev) =>
-                        prev ? { ...prev, favoriteMeals: [result.favorite, ...prev.favoriteMeals] } : prev,
-                      );
-                    }
-                  }}
-                />
-              </div>
-              {row.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} onSnapshot={applySnapshot} onDelete={() => onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
-              ))}
-            </div>
-          )
-        )}
-      </section>
-
       {undoId ? (
         <div role="status" className="card toast">
           <span>Entry deleted.</span>
@@ -2106,17 +2149,28 @@ export default function Dashboard({
           background: "var(--bg)", borderTop: "1px solid var(--border)", display: "grid", gap: 8, zIndex: 10,
         }}
       >
-        <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
-          <label style={{ flex: 1, display: "grid", gap: 4, fontSize: 13, minWidth: 0 }}>
-            Meal description
-            <textarea
-              rows={2}
-              value={mealText}
-              onChange={(e) => setMealText(e.target.value)}
-              placeholder="e.g. 200g chicken breast and a bowl of white rice"
-              style={{ width: "100%", boxSizing: "border-box" }}
-            />
-          </label>
+        <label style={{ display: "grid", gap: 4, fontSize: 13, minWidth: 0 }}>
+          Meal description
+          <textarea
+            rows={2}
+            value={mealText}
+            onChange={(e) => setMealText(e.target.value)}
+            placeholder="e.g. 200g chicken breast and a bowl of white rice"
+            style={{ width: "100%", boxSizing: "border-box" }}
+          />
+        </label>
+        <label className="check-label" style={{ justifySelf: "flex-end" }}>
+          <input
+            type="checkbox"
+            checked={forceWebSearch}
+            onChange={(e) => setForceWebSearch(e.target.checked)}
+          />
+          Force web search
+        </label>
+        <div className="composer-actions">
+          <a href="#manual-entry" className="btn btn-secondary">
+            Manual
+          </a>
           <button
             type="button"
             className="btn btn-primary"
@@ -2126,19 +2180,6 @@ export default function Dashboard({
           >
             {estimateBusy ? <><Spinner />Estimating…</> : "Estimate"}
           </button>
-        </div>
-        <div style={{ display: "flex", gap: 8, justifyContent: "space-around", alignItems: "center", flexWrap: "wrap" }}>
-          <a href="#manual-entry" className="btn btn-secondary">
-            Manual
-          </a>
-          <label className="check-label">
-            <input
-              type="checkbox"
-              checked={forceWebSearch}
-              onChange={(e) => setForceWebSearch(e.target.checked)}
-            />
-            Force web search
-          </label>
           <button
             type="button"
             className="btn btn-secondary"
@@ -2359,6 +2400,7 @@ function FavoritesPanel({
   onBeginOptimistic,
   onCommitOptimistic,
   onRollbackOptimistic,
+  onAnnounce,
   onPantryRemoved,
   onFavoriteRemoved,
   onFavoriteSaved,
@@ -2370,6 +2412,7 @@ function FavoritesPanel({
   onBeginOptimistic: (drafts: OptimisticDraft[]) => string[];
   onCommitOptimistic: (ids: string[], snapshot: DashboardSnapshot) => void;
   onRollbackOptimistic: (ids: string[]) => void;
+  onAnnounce: (message: string) => void;
   onPantryRemoved: (id: string) => void;
   onFavoriteRemoved: (id: string) => void;
   onFavoriteSaved: (favorite: FavoritesData["favoriteMeals"][number]) => void;
@@ -2410,12 +2453,15 @@ function FavoritesPanel({
     setBusyKey(key);
     setActionError(null);
     const tempIds = onBeginOptimistic(optimistic);
+    onAnnounce("Re-logging entry…");
     try {
       const result = await fn();
       onCommitOptimistic(tempIds, result);
+      onAnnounce("Entry re-logged and added.");
     } catch (err) {
       onRollbackOptimistic(tempIds);
       setActionError(err instanceof Error ? err.message : "Could not complete that action.");
+      onAnnounce("Could not re-log entry. Please try again.");
     } finally {
       busyRef.current = false;
       setBusyKey(null);
@@ -2680,6 +2726,7 @@ function HistoryTrendsSection({
   const [weightNote, setWeightNote] = useState("");
   const [weightError, setWeightError] = useState<string | null>(null);
   const [autoRecalcOverride, setAutoRecalcOverride] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
   const autoRecalc = autoRecalcOverride ?? trends?.autoRecalcTdee ?? false;
 
   const series = trends ? (windowDays === 7 ? trends.series7 : trends.series30) : null;
@@ -2727,11 +2774,22 @@ function HistoryTrendsSection({
   }
 
   return (
-    <section className="card" style={{ padding: 16, marginTop: 16, display: "grid", gap: 12 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>History &amp; Trends</h2>
+    <section className="card" style={{ padding: 16, marginTop: 16 }}>
+      <h2 style={{ marginTop: 0, fontSize: 17 }}>
+        <button
+          type="button"
+          className="btn btn-ghost disclosure-toggle"
+          aria-expanded={open}
+          aria-controls="history-trends-panel"
+          onClick={() => setOpen((value) => !value)}
+        >
+          History &amp; Trends
+        </button>
+      </h2>
+      <div id="history-trends-panel" hidden={!open} style={{ display: "grid", gap: 12, marginTop: 8 }}>
       {error ? <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{error}</p> : null}
 
-      <div style={{ display: "flex", gap: 8 }}>
+      <div className="segmented-group" role="group" aria-label="History window">
         <button
           type="button"
           className="btn btn-segmented"
@@ -2885,6 +2943,7 @@ function HistoryTrendsSection({
           Export JSON
         </a>
       </div>
+      </div>
     </section>
   );
 }
@@ -2946,6 +3005,7 @@ function EntryRow({
   onCorrect,
   onSaveFavorite,
   nested,
+  isNew,
 }: {
   entry: Entry;
   onSnapshot: (snapshot: DashboardSnapshot) => void;
@@ -2953,6 +3013,7 @@ function EntryRow({
   onCorrect?: () => void;
   onSaveFavorite?: () => Promise<void>;
   nested?: boolean;
+  isNew?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -3181,7 +3242,13 @@ function EntryRow({
   return nested ? (
     <div style={{ padding: "8px 0", borderTop: "1px solid var(--border)" }}>{body}</div>
   ) : (
-    <div className="card" style={{ padding: 12 }}>{body}</div>
+    <div
+      className={`card${isNew ? " entry-new" : ""}`}
+      data-entry-new={isNew ? "true" : undefined}
+      style={{ padding: 12 }}
+    >
+      {body}
+    </div>
   );
 }
 
@@ -3304,7 +3371,7 @@ function ManualEntryForm({
       setItems((prev) =>
         JSON.stringify(prev) === submittedItemsSignature ? [blankItem()] : prev,
       );
-      onAnnounce("Entry saved.");
+      onAnnounce("Entry added.");
     } catch {
       onRollbackOptimistic(tempIds);
       setError("Could not save that entry. Your input was kept — please try again.");
@@ -3398,6 +3465,7 @@ function TdeeCalculator({
   const [ovP, setOvP] = useState("");
   const [ovC, setOvC] = useState("");
   const [ovF, setOvF] = useState("");
+  const [open, setOpen] = useState(false);
 
   function buildProfile(): TdeeProfile {
     return {
@@ -3431,7 +3499,18 @@ function TdeeCalculator({
 
   return (
     <section className="card" style={{ padding: 16, marginTop: 16 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>TDEE calculator (metric)</h2>
+      <h2 style={{ marginTop: 0, fontSize: 17 }}>
+        <button
+          type="button"
+          className="btn btn-ghost disclosure-toggle"
+          aria-expanded={open}
+          aria-controls="tdee-panel"
+          onClick={() => setOpen((value) => !value)}
+        >
+          TDEE calculator (metric)
+        </button>
+      </h2>
+      <div id="tdee-panel" hidden={!open} style={{ marginTop: 12 }}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <label>Gender
           <select style={sel} value={gender} onChange={(e) => setGender(e.target.value as "male" | "female")}>
@@ -3513,6 +3592,7 @@ function TdeeCalculator({
       >
         Save override
       </button>
+      </div>
     </section>
   );
 }
@@ -3549,12 +3629,24 @@ function SettingsPanel({
   const [opencodeGoModel, setOpencodeGoModel] = useState(aiSettings.opencodeGoModel);
   const [openrouterModel, setOpenrouterModel] = useState(aiSettings.openrouterModel);
   const [aiSavedMsg, setAiSavedMsg] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   const sel = { width: "100%", padding: "8px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" };
 
   return (
     <section className="card" style={{ padding: 16, marginTop: 16 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>Settings</h2>
+      <h2 style={{ marginTop: 0, fontSize: 17 }}>
+        <button
+          type="button"
+          className="btn btn-ghost disclosure-toggle"
+          aria-expanded={open}
+          aria-controls="settings-panel"
+          onClick={() => setOpen((value) => !value)}
+        >
+          Settings
+        </button>
+      </h2>
+      <div id="settings-panel" hidden={!open} style={{ marginTop: 8 }}>
 
       <h3 style={{ fontSize: 15 }}>My Food Defaults</h3>
       <p className="muted" style={{ fontSize: 13 }}>
@@ -3658,8 +3750,8 @@ function SettingsPanel({
 
       <h3 style={{ fontSize: 15 }}>Change passcode</h3>
       <div style={{ display: "grid", gap: 8 }}>
-        <input type="password" placeholder="Current passcode" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} autoComplete="current-password" />
-        <input type="password" placeholder="New passcode (6+ characters)" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />
+        <input type="password" aria-label="Current passcode" placeholder="Current passcode" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} autoComplete="current-password" />
+        <input type="password" aria-label="New passcode" placeholder="New passcode (6+ characters)" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />
         {pwMsg ? <p role="status">{pwMsg}</p> : null}
         <button
           type="button"
@@ -3702,6 +3794,7 @@ function SettingsPanel({
         switcher above stores only non-secret provider/model overrides. Voice
         transcription runs server-side through OpenRouter when configured.
       </p>
+      </div>
     </section>
   );
 }

@@ -33,6 +33,17 @@ async function signIn(page: Page) {
   await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
 }
 
+async function expandDisclosure(page: Page, key: "history" | "tdee" | "settings") {
+  const re =
+    key === "history" ? /History & Trends/i : key === "tdee" ? /TDEE calculator/i : /^Settings$/i;
+  const btn = page.locator("button[aria-expanded]").filter({ hasText: re }).first();
+  if ((await btn.count()) === 0) return;
+  if ((await btn.getAttribute("aria-expanded")) === "false") {
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
+  }
+}
+
 function fulfillJson(route: Route, body: unknown, status = 200) {
   return route.fulfill({
     status,
@@ -444,6 +455,9 @@ test("P7-AC-3/P7-T2: weight log/delete, goal override, theme, food defaults, AI 
 }) => {
   await signIn(page);
   const trace = createActionTrace(page);
+  await expandDisclosure(page, "history");
+  await expandDisclosure(page, "tdee");
+  await expandDisclosure(page, "settings");
 
   const trendsSection = page.locator("section", {
     has: page.getByRole("heading", { name: "History & Trends" }),
