@@ -1,0 +1,56 @@
+"use client";
+
+import { lazy, Suspense, useSyncExternalStore } from "react";
+import type { DayView } from "./actions";
+import { r0, r1 } from "./dashboard-shared";
+
+const DashboardTop = lazy(() =>
+  import("./DashboardTop"),
+);
+
+export function DashboardTopLazy({
+  date,
+  target,
+  totals,
+  onNavigate,
+}: {
+  date: string;
+  target: DayView["target"];
+  totals: { kcal: number; proteinG: number; carbsG: number; fatG: number };
+  onNavigate: (date: string) => void;
+}) {
+  const mounted = useSyncExternalStore(
+    () => () => undefined,
+    () => true,
+    () => false,
+  );
+
+  const fallback = (
+    <>
+      <header className="top-fallback-header">
+        <h1 className="top-fallback-title">Calorie Tracker</h1>
+      </header>
+      <section className="card hero-neutral top-fallback-hero">
+        <div className="top-fallback-kcal">
+          {r0(totals.kcal)} <span className="muted top-fallback-target">/ {r0(target.kcal)} kcal</span>
+        </div>
+        <div>Protein {r1(totals.proteinG)}g / {r1(target.proteinG)}g</div>
+        <div>Carbs {r1(totals.carbsG)}g / {r1(target.carbsG)}g</div>
+        <div>Fat {r1(totals.fatG)}g / {r1(target.fatG)}g</div>
+      </section>
+    </>
+  );
+
+  if (!mounted) return fallback;
+
+  return (
+    <Suspense fallback={fallback}>
+      <DashboardTop
+        date={date}
+        target={target}
+        totals={totals}
+        onNavigate={onNavigate}
+      />
+    </Suspense>
+  );
+}

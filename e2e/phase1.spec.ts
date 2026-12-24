@@ -9,6 +9,20 @@ async function signIn(page: import("@playwright/test").Page) {
   await expect(page).toHaveURL("/");
 }
 
+async function expandDisclosure(
+  page: import("@playwright/test").Page,
+  key: "history" | "tdee" | "settings",
+) {
+  const re =
+    key === "history" ? /History & Trends/i : key === "tdee" ? /TDEE calculator/i : /^Settings$/i;
+  const btn = page.locator("button[aria-expanded]").filter({ hasText: re }).first();
+  if ((await btn.count()) === 0) return;
+  if ((await btn.getAttribute("aria-expanded")) === "false") {
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
+  }
+}
+
 test("unauthenticated visit redirects to /login (AC-2)", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
@@ -47,6 +61,7 @@ test("manual entry saves, appears in day list, delete shows Undo and Undo restor
 
 test("persisted theme is applied on load after reload (AC-31, verify-fix)", async ({ page }) => {
   await signIn(page);
+  await expandDisclosure(page, "settings");
   await page.getByLabel("Theme").selectOption("dark");
   await expect
     .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
@@ -75,6 +90,7 @@ test("multi-item manual submission renders as one grouped card with subtotal (AC
 
 test("TDEE calculator computes BMR and can set a daily goal (AC-28, AC-30)", async ({ page }) => {
   await signIn(page);
+  await expandDisclosure(page, "tdee");
   await page.getByRole("button", { name: "Calculate" }).click();
   // Default profile male 80kg/180cm/30y moderate: BMR 1780, maintenance 2759.
   await expect(page.getByText(/BMR 1780 kcal/)).toBeVisible();

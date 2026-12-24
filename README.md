@@ -304,6 +304,41 @@ npm run test:perf     # offline production-build performance pass (approved U5 b
 ! grep -rnE "OPENCODE_GO_API_KEY|OPENROUTER_API_KEY|TAVILY_API_KEY|FIRECRAWL_API_KEY|SUPABASE_SERVICE_ROLE_KEY|APP_PASSCODE_HASH" .next/static/
 ```
 
+## Phase 10 render isolation and bundle reduction
+
+- **Lazy barcode decoder:** the Barcode scanner panel and its lookup UI are
+  loaded only when **Barcode** is opened, and the cross-browser
+  `barcode-detector` ponyfill (`zxing-wasm`) is dynamically imported from
+  `src/lib/barcode/decoder.ts` only when the panel opens or a camera/image
+  decode starts. Initial dashboard/first-load JavaScript chunks contain no
+  `barcode-detector`/`zxing`/`BarcodeDetector` signatures; the decoder lives
+  in a separate on-demand lazy chunk. Production initial decoded client JS for
+  `/` is reduced from the 576 KB baseline to 475.52 KB (486,929 bytes; target
+  <=476 KB, >=100 KB reduction). Manual barcode number lookup, camera
+  preview start/stop, and image-upload fallback behavior are unchanged.
+- **Render isolation:** the fixed bottom meal composer is its own
+  `MealComposer` component owning the `Meal description` text and
+  `Force web search` toggle state, so typing/toggling rerenders only the
+  composer (not entries, forms, History & Trends, TDEE calculator or
+  Settings). The `VoiceRecordingPanel` owns the 4 Hz recording timer state and
+  interval with cleanup on stop/unmount, so timer ticks update only the timer
+  display.
+- **Split and memoized sections:** History & Trends, TDEE calculator and
+  Settings are separate `memo(...)` components, each with its own accessible
+  `aria-expanded`/`aria-controls` disclosure button and an on-demand
+  lazy-loaded body. Entries/top/Favorites and
+  other panels are also client-loaded on demand, on-demand handler modules keep
+  action/submit flows out of the initial chunk, and dashboard server actions
+  are dynamically imported when invoked, keeping unrelated state changes and
+  cold-load code out of the initial interactivity path. Existing Phase 1–9
+  controls, charts, export, weight log/trends, TDEE goals and Settings
+  behavior are preserved.
+- Validation: `tests/phase10-bundle.test.mjs`,
+  `tests/phase10-render-isolation.test.mjs`, `tests/phase10-evidence.test.mjs`
+  and `e2e/phase10.spec.ts` (project `phase10`, dev port 3110); full evidence
+  is recorded in `TASKS.md`. Manual physical-device checks `P10-MV-1`..`P10-MV-4`
+  remain user-executed and deferred.
+
 ## Phase status
 
 Phases 1–5 (foundation + manual loop; AI text logging, search, correction,

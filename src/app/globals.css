@@ -6,6 +6,10 @@
   --muted: #5b5b5b;
   --card: #f2f2f2;
   --border: #d9d9d9;
+  --accent: #2da44e;
+  --danger: #cf222e;
+  --ring: #0969da;
+  --composer-height: 120px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -41,19 +45,300 @@ body {
   margin: 0;
 }
 
-/* Let form controls shrink inside 1fr grid columns on narrow screens:
-   without this, an input's min-content width forces two-column form
-   grids wider than a 412px viewport (horizontal page scroll, MV-1). */
-input,
+/* Shared form control base (P6-AC-1/P6-AC-2): >=44px touch targets and
+   shrinkable inside narrow grids so a 412px viewport never scrolls sideways. */
+input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
   min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+/* One reusable control system (P6-AC-1) used by every button/link in the
+   dashboard. Short transitions; visible focus ring; pressed inward motion;
+   dimmed/blocked disabled + busy states; selected segmented fills. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  box-sizing: border-box;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-secondary {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+
+.btn-destructive {
+  background: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn-segmented {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--fg);
+  border-radius: 999px;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.btn-segmented[aria-pressed="true"],
+.btn-segmented[aria-selected="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* P9-AC-3: segmented pill group wrapper keeps paired controls on one row. */
+.segmented-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.segmented-group .btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+}
+
+/* Phase 10: dashboard main leaves room for the fixed composer bar. The
+   bottom inset is applied inline from --composer-height (P6-AC-6). */
+.dashboard-main.composer-offset {
+  max-width: 640px;
+  margin: 0 auto;
+  padding-top: 16px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+/* P9-AC-2: bottom composer action row stays on one non-wrapping line. */
+.composer-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.composer-actions .btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+  padding: 10px 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (max-width: 370px) {
+  .composer-actions {
+    gap: 3px;
+  }
+
+  .composer-actions .btn {
+    padding: 10px 4px;
+    font-size: 12px;
+  }
+}
+
+.disclosure-toggle {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 17px;
+  padding: 10px 12px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* P9-AC-5: visible focus ring for form controls (not only buttons). */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.97);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.22);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.btn:disabled,
+.btn[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.panel-focus:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.toast {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--composer-height, 120px) + 12px);
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .spinner,
+  .toast,
+  .entry-new,
+  [data-entry-new="true"] {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .btn:active {
+    transform: none;
+  }
+
+  .entry-new,
+  [data-entry-new="true"] {
+    transform: none;
+  }
 }
 
 .card {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 14px;
+}
+
+/* P9-AC-4: brief highlight for newly added/re-logged/confirmed entries.
+   Static background/border/shadow cue stays visible under reduced motion. */
+.entry-new,
+[data-entry-new="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--card));
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  animation: entry-new-pop 0.35s ease-out;
+  transition:
+    background-color 300ms ease,
+    border-color 300ms ease,
+    box-shadow 300ms ease;
+}
+
+@keyframes entry-new-pop {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
 }
 
 .hero-neutral {
@@ -82,4 +367,192 @@ textarea {
 .macro-bar-fill {
   background: #2da44e;
   height: 100%;
+}
+
+/* Phase 10: extracted render-isolation components use shared classes so the
+   initial client JS chunk stays small and layout stays identical. */
+.meal-composer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+  z-index: 10;
+}
+.meal-composer > label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  min-width: 0;
+}
+.meal-composer .force-web-search-label {
+  justify-self: flex-end;
+}
+.meal-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.voice-panel {
+  padding: 16px;
+  margin-top: 16px;
+}
+.voice-panel h2 {
+  margin-top: 0;
+  font-size: 17px;
+}
+.voice-stack {
+  display: grid;
+  gap: 8px;
+}
+.voice-status {
+  margin: 0;
+  font-size: 13px;
+}
+.voice-status.with-spinner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.voice-alert {
+  color: var(--danger);
+  margin: 0;
+}
+.section-panel {
+  padding: 16px;
+  margin-top: 16px;
+}
+.section-heading {
+  margin-top: 0;
+  font-size: 17px;
+}
+.history-panel-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+.tdee-panel-body {
+  margin-top: 12px;
+}
+.settings-panel-body {
+  margin-top: 8px;
+}
+.panel-card {
+  padding: 16px;
+  margin-top: 16px;
+}
+.stack-8 {
+  display: grid;
+  gap: 8px;
+}
+.row-wrap-8 {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.field-label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.danger-text {
+  color: var(--danger);
+}
+.danger-alert {
+  color: var(--danger);
+  margin: 0;
+}
+.danger-alert-tight {
+  color: var(--danger);
+  margin-top: 0;
+}
+.barcode-video {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  background: #000;
+  object-fit: cover;
+}
+.loading-main {
+  padding: 16px;
+}
+.dashboard-main.composer-offset {
+  padding-bottom: calc(var(--composer-height, 120px) + 24px);
+}
+.entries-fallback {
+  margin-top: 16px;
+  display: grid;
+  gap: 10px;
+}
+.entries-fallback-card {
+  padding: 12px;
+}
+.entries-fallback-meta {
+  font-size: 13px;
+}
+.top-fallback-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.top-fallback-title {
+  font-size: 20px;
+  margin: 0;
+}
+.top-fallback-hero {
+  padding: 20px;
+  margin-top: 16px;
+  text-align: center;
+}
+.top-fallback-kcal {
+  font-size: 40px;
+  font-weight: 700;
+}
+.top-fallback-target {
+  font-size: 20px;
+}
+.manual-entry-panel {
+  padding: 16px;
+  margin-top: 16px;
+}
+.manual-entry-title {
+  margin-top: 0;
+  font-size: 17px;
+}
+.manual-entry-hint {
+  font-size: 13px;
+}
+.manual-entry-form {
+  display: grid;
+  gap: 10px;
+}
+.manual-entry-item {
+  display: grid;
+  gap: 8px;
+}
+.manual-entry-item + .manual-entry-item {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.manual-entry-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.manual-field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.manual-entry-error {
+  color: var(--danger);
 }

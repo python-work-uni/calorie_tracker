@@ -25,6 +25,17 @@ async function signIn(page: Page) {
   await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
 }
 
+async function expandDisclosure(page: Page, key: "history" | "tdee" | "settings") {
+  const re =
+    key === "history" ? /History & Trends/i : key === "tdee" ? /TDEE calculator/i : /^Settings$/i;
+  const btn = page.locator("button[aria-expanded]").filter({ hasText: re }).first();
+  if ((await btn.count()) === 0) return;
+  if ((await btn.getAttribute("aria-expanded")) === "false") {
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
+  }
+}
+
 async function sessionCookieHeader(page: Page): Promise<string> {
   const cookies = await page.context().cookies();
   const session = cookies.find((c) => c.name === "session");
@@ -420,6 +431,7 @@ test("AC-3/AC-5/AC-16/P2-T5: Settings AI provider/model switcher and food defaul
   page,
 }) => {
   await signIn(page);
+  await expandDisclosure(page, "settings");
   await page.getByLabel("Meat & vegetables measured").selectOption("cooked");
   await page.getByLabel("Jasmine white rice measured").selectOption("raw");
   await page.getByLabel("Extra personal rules").fill("no butter on toast");
@@ -434,6 +446,7 @@ test("AC-3/AC-5/AC-16/P2-T5: Settings AI provider/model switcher and food defaul
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
+  await expandDisclosure(page, "settings");
   await expect(page.getByLabel("Meat & vegetables measured")).toHaveValue("cooked");
   await expect(page.getByLabel("Jasmine white rice measured")).toHaveValue("raw");
   await expect(page.getByLabel("Extra personal rules")).toHaveValue("no butter on toast");
