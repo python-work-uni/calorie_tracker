@@ -1260,7 +1260,7 @@ npm run test:perf         # existing Phase 5 performance budgets; new phase test
      (<=1600px long edge, <=1 MB each, <=3.5 MB total).
    - **<=500 ms** app-side overhead for input-to-preview routes, excluding
      upstream AI/search inference (which remains bounded by the existing U5
-     timeouts: 15s text, 20s vision/voice, 6s OFF/Tavily, 8s Firecrawl).
+     timeouts: 100s text, 20s vision/voice, 6s OFF/Tavily, 8s Firecrawl).
 
 ## Phase 5 tasks (planned 2026-12-22)
 
@@ -1316,7 +1316,7 @@ npm run test:perf         # existing Phase 5 performance budgets; new phase test
   AI) and manual entry local round-trips <=300 ms p95; client-side resize/
   compression of 4 photos (<=1600px long edge, <=1 MB each, <=3.5 MB total)
   <=1,500 ms total; input-to-preview routes' app-side overhead <=500 ms
-  excluding upstream AI/search inference (remain bounded by 15s text, 20s
+  excluding upstream AI/search inference (remain bounded by 100s text, 20s
   vision/voice, 6s OFF/Tavily, 8s Firecrawl). Assert zero `/api/ai/*` and
   `/api/barcode/*` requests during repeat logging and record measured
   p50/p95 numbers in the validation log.
@@ -1548,7 +1548,7 @@ if a different shape is chosen):
      resize/compression total `<= 1500` ms while asserting `<= 1600` px long
      edge, `<= 1 MB` each, `<= 3.5 MB` total; input-to-preview app-side overhead
      p95 `<= 500` ms excluding mocked upstream AI/search delay (still
-     respecting 15s/20s/6s/8s caps).
+     respecting 100s/20s/6s/8s caps).
    - Records/prints measured `p50` and `p95` values and asserts zero
      `/api/ai/*` and `/api/barcode/*` requests during repeat logging. P5-T6
      copies measured numbers into TASKS.md.
@@ -1670,8 +1670,9 @@ Final-tree validation (2026-12-22, offline with zero live keys):
    - Firecrawl selective scrape timeout: `8s` (max `1` URL per request,
      invoked only when Tavily snippets lack kcal/kJ + macro figures;
      extracted text truncated to `4,000` chars).
-   - AI provider timeout: `15s` primary + `15s` single fallback retry
-     (route `maxDuration = 60` on Vercel).
+   - AI provider timeout: `100s` primary + `100s` single fallback retry
+     (route `maxDuration = 220` on Vercel). Board amendment 2026-12-27
+     (RYA-82): raised from `15s` + `15s` and route `maxDuration = 60`.
    - Input caps: max `1,000` characters per text or correction prompt; max
      `20` itemized rows per AI response.
    - Rate/spend guardrail: in-app soft rate limit of `20` AI requests/minute
@@ -1729,7 +1730,7 @@ AC-1 to AC-35 unchanged.
 | AC-33 (Tavily/Firecrawl routing) | P2-T2, P2-T3, P2-T6, P2-T8 | `tests/phase2-search.test.mjs` classifier/Tavily/Firecrawl tests; e2e Force-web-search and no-web-result tests | MV-4 |
 | AC-34 (failures: retry once, preserve input, never auto-save) | P2-T1–P2-T4, P2-T6, P2-T7 | client timeout/5xx/bad-JSON/both-fail tests; search fall-through tests; no-web clause test; e2e API 400/401/404/502 tests and UI Retry/Enter-manually/correction-retry tests | MV-4, MV-6 |
 | U3 tolerances | P2-T8 | golden fixture structural test (categories + tolerance profiles) | MV-4 |
-| U5 budgets (timeouts, caps, rate limit) | P2-T1–P2-T4 | config 15000 ms + AbortSignal tests; Tavily max-5/Firecrawl max-1/4000-char tests; schema 20-item test; rate-limit test (20 ok, 21st `RATE_LIMITED`, 0 extra calls); route `maxDuration = 60` file test; e2e 1001-char 400 test | MV-4 (latency) |
+| U5 budgets (timeouts, caps, rate limit) | P2-T1–P2-T4 | config 100000 ms + AbortSignal tests; Tavily max-5/Firecrawl max-1/4000-char tests; schema 20-item test; rate-limit test (20 ok, 21st `RATE_LIMITED`, 0 extra calls); route `maxDuration = 220` file test; e2e 1001-char 400 test | MV-4 (latency) |
 | P2-T5 migration | P2-T5 | `0002_phase2_up/down.sql` content test | MV-5 |
 | P2-T8 harness | P2-T8 | fixture + `eval:golden` wiring/secret tests | MV-4 |
 
@@ -1745,7 +1746,7 @@ together if a different shape is chosen):
    (no `@/` alias) so `node --test` can load them, as in Phase 1.
 2. **Config:** `resolveAiConfig(env = process.env, aiSettings?)` returns
    `{ primaryProvider, fallbackProvider, primary, fallback, providers,
-   timeoutMs: 15000 }`; each provider summary is `{ provider, model,
+   timeoutMs: 100000 }`; each provider summary is `{ provider, model,
    baseUrl, configured }` with no key values. Defaults: primary
    `opencode_go` / `deepseek-v4.1-flash` /
    `https://opencode.ai/zen/go/v1`; fallback `openrouter` /
@@ -1797,7 +1798,8 @@ together if a different shape is chosen):
    `searchStatus` one of `web-backed|ai-only|no-web-result`;
    `POST /api/ai/correct` request `{ entryId, correctionText,
    forceWebSearch }` → `{ originalEntryId, item, searchStatus,
-   providerUsed, fallbackUsed }`. Both export `maxDuration = 60`, call
+   providerUsed, fallbackUsed }`. Both export `maxDuration = 220` (raised
+   from 60 with the 100s text timeout in RYA-82), call
    `validateSession()` first, and never persist. Error body is
    `{ error, code, partialManual? }` with statuses 401 `UNAUTHORIZED`,
    400 `VALIDATION_ERROR` (missing/empty/over-1000-char text),
@@ -2002,7 +2004,7 @@ together if a different shape is chosen):
    `src/lib/store.ts` (extended).
 2. **Config & shared client/rate limit:**
    - `resolveAiConfig(env?, aiSettings?)` preserves all Phase 2 fields
-     (`timeoutMs: 15000`) and adds `visionTimeoutMs: 20000`.
+     (`timeoutMs: 100000`) and adds `visionTimeoutMs: 20000`.
    - `resolveTranscriptionConfig(env = process.env)` returns
      `{ provider: "openrouter", model, baseUrl, configured, timeoutMs: 20000 }`
      with default `model: "xiaomi/mimo-v2.6-flash"` (`TRANSCRIPTION_MODEL` env
@@ -2672,7 +2674,7 @@ on-device pass deferred to Phase 5).
 - [x] **P2-T1 Unified OpenAI-compatible AI client and provider
   configuration** (AC-3, AC-5, AC-34): server-only config/client with
   Settings-over-env precedence, structured output, exactly-one fallback
-  retry, 15s timeouts, 20/min/session soft rate limit; live provider
+  retry, 100s timeouts, 20/min/session soft rate limit; live provider
   check deferred to MV-4.
 - [x] **P2-T2 Web search and selective scraping pipeline (Tavily +
   Firecrawl)** (AC-3, AC-23, AC-33, AC-34): deterministic classifier,
@@ -2685,7 +2687,7 @@ on-device pass deferred to Phase 5).
   no-web-result clause.
 - [x] **P2-T4 Authenticated AI estimation/correction API routes and
   confirm actions** (AC-2, AC-3, AC-9, AC-14–AC-17, AC-20, AC-23, AC-24,
-  AC-33, AC-34): both routes `maxDuration = 60`, session-first 401/400/
+  AC-33, AC-34): both routes `maxDuration = 220`, session-first 401/400/
   404/429/502 typed errors, never persist; `confirmAiEntries` /
   `confirmEntryCorrection` are the only saving paths; **deferred
   residual:** MV-6 live success-path + latency (U1).

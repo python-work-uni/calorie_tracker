@@ -7,7 +7,7 @@
 // - client-side resize/compression of 4 photos (<=1600 px long edge,
 //   <=1 MB each, <=3.5 MB total) <= 1500 ms total;
 // - input-to-preview app-side overhead p95 <= 500 ms excluding mocked
-//   upstream AI/search inference (timeouts remain 15s text, 20s vision/voice,
+//   upstream AI/search inference (timeouts remain 100s text, 20s vision/voice,
 //   6s OFF/Tavily, 8s Firecrawl).
 // Prints measured p50/p95 values and exits non-zero on any budget breach.
 
@@ -32,7 +32,7 @@ const PHOTO_MAX_TOTAL_BYTES = 3_670_016;
 const PREVIEW_OVERHEAD_BUDGET_MS = 500;
 const UPSTREAM_MOCK_DELAY_MS = 250;
 const UPSTREAM_TIMEOUT_CAPS_MS = {
-  text: 15000,
+  text: 100000,
   vision: 20000,
   offTavily: 6000,
   firecrawl: 8000,
@@ -192,7 +192,7 @@ async function entryCardCount(page) {
 
 async function main() {
   assert.deepEqual(UPSTREAM_TIMEOUT_CAPS_MS, {
-    text: 15000,
+    text: 100000,
     vision: 20000,
     offTavily: 6000,
     firecrawl: 8000,

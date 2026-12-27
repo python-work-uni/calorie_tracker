@@ -108,7 +108,7 @@ export function resolveAiConfig(
     primary,
     fallback,
     providers: [primary, fallback],
-    timeoutMs: 15000,
+    timeoutMs: 100000,
     visionTimeoutMs: 20000,
   };
 }

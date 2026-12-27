@@ -49,7 +49,7 @@ const validPayload = {
 
 const messages = [{ role: "user", content: "estimate 200g chicken breast" }];
 
-test("AC-5/P2-T1: default config is OpenCode Go primary, OpenRouter fallback, U5 15s timeout, no keys exposed", async () => {
+test("AC-5/P2-T1: default config is OpenCode Go primary, OpenRouter fallback, U5 100s timeout, no keys exposed", async () => {
   const { resolveAiConfig } = await loadModule("../src/lib/ai/config.ts", [
     "resolveAiConfig",
   ]);
@@ -60,7 +60,7 @@ test("AC-5/P2-T1: default config is OpenCode Go primary, OpenRouter fallback, U5
   assert.equal(cfg.primary.baseUrl, "https://opencode.ai/zen/go/v1");
   assert.equal(cfg.fallback.model, "deepseek/deepseek-v4.1-flash-1214");
   assert.equal(cfg.fallback.baseUrl, "https://openrouter.ai/api/v1");
-  assert.equal(cfg.timeoutMs, 15000, "U5 AI provider timeout is 15s");
+  assert.equal(cfg.timeoutMs, 100000, "U5 AI provider timeout is 100s");
   assert.equal(cfg.primary.configured, false, "no primary key in env => not configured");
   assert.equal(cfg.fallback.configured, false);
 
@@ -131,7 +131,7 @@ test("AC-5/AC-34/P2-T1: primary success makes exactly 1 call to the primary chat
   assert.ok(calls[0].body.response_format, "structured output must be requested via response_format");
   assert.ok(
     calls[0].init.signal instanceof AbortSignal,
-    "provider call must carry an AbortSignal so the U5 15s timeout can fire"
+    "provider call must carry an AbortSignal so the U5 100s timeout can fire"
   );
   const headers = calls[0].init.headers;
   const authorization =

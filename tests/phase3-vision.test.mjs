@@ -4,7 +4,7 @@ import { loadModule, approx } from "./helpers.mjs";
 
 // Phase 3 / P3-T1 & P3-T2 helpers (AC-3, AC-5, AC-11, AC-14, AC-15, AC-16, AC-23, AC-34; U3, U5).
 // Contracts assumed (see TASKS.md "Phase 3 acceptance tests"):
-// - src/lib/ai/config.ts resolveAiConfig adds visionTimeoutMs: 20000 (keeps timeoutMs: 15000).
+// - src/lib/ai/config.ts resolveAiConfig adds visionTimeoutMs: 20000 (keeps timeoutMs: 100000).
 // - src/lib/ai/client.ts callAiStructured honors deps.timeoutMs override and multimodal messages,
 //   and exports consumeSessionRateLimit(sessionKey) shared across Phase 2 & Phase 3 routes.
 // - src/lib/ai/vision-prompts.ts exports buildLabelPrompt and buildMealPhotoPrompt.
@@ -59,12 +59,12 @@ const multimodalMessages = [
   },
 ];
 
-test("AC-5/U5/P3-T1: resolveAiConfig exposes visionTimeoutMs = 20000 alongside 15000 text timeout with no key leakage", async () => {
+test("AC-5/U5/P3-T1: resolveAiConfig exposes visionTimeoutMs = 20000 alongside 100000 text timeout with no key leakage", async () => {
   const { resolveAiConfig } = await loadModule("../src/lib/ai/config.ts", [
     "resolveAiConfig",
   ]);
   const cfg = resolveAiConfig(envWithKeys, undefined);
-  assert.equal(cfg.timeoutMs, 15000, "Phase 2 text timeout stays 15000 ms");
+  assert.equal(cfg.timeoutMs, 100000, "Phase 2 text timeout is 100000 ms");
   assert.equal(cfg.visionTimeoutMs, 20000, "U5 vision timeout per attempt must be 20000 ms");
   const serialized = JSON.stringify(cfg);
   assert.ok(!serialized.includes(PRIMARY_KEY), "config must not expose primary key (AC-3)");

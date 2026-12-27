@@ -9,7 +9,8 @@ import { searchWeb } from "@/lib/search/web-search";
 import { hashToken } from "@/lib/session";
 import { getSettings } from "@/lib/store";
 
-export const maxDuration = 60;
+// Up to 2 x 100s text attempts + Tavily/Firecrawl search + overhead (RYA-82).
+export const maxDuration = 220;
 
 const MAX_TEXT_CHARS = 1000;
 

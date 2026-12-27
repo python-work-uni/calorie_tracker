@@ -75,7 +75,7 @@ All keys are server-side only and must never use a `NEXT_PUBLIC_` prefix.
 - Providers: one OpenAI-compatible client (`src/lib/ai/`) calls OpenCode Go
   primary (`deepseek-v4.1-flash`) and retries exactly once on OpenRouter
   (`deepseek/deepseek-v4.1-flash-1214`) fallback on timeout/HTTP/bad-JSON
-  (15s each). Settings → **AI provider** can swap the primary and override
+  (100s each). Settings → **AI provider** can swap the primary and override
   model IDs (non-secret only; env vars remain the key source). A soft
   in-app limit allows 20 AI requests/minute/session.
 - Web search (`src/lib/search/`): Tavily runs automatically for branded

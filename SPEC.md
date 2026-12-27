@@ -167,7 +167,8 @@ and contract details in `TASKS.md`, "Phase 2 acceptance tests"):
 1. **P2-AC-1 (AC-3, AC-5):** Provider resolution defaults to OpenCode Go
    (`deepseek-v4.1-flash`, `https://opencode.ai/zen/go/v1`) primary and
    OpenRouter (`deepseek/deepseek-v4.1-flash-1214`,
-   `https://openrouter.ai/api/v1`) fallback with a 15000 ms timeout; env
+   `https://openrouter.ai/api/v1`) fallback with a 100000 ms timeout (raised
+   from 15000 ms by RYA-82 on 2026-12-27); env
    model/base-URL overrides apply and non-empty Settings primary/model
    overrides win over env. No API-key value appears in any config result,
    error, Settings DOM/summary, or client payload.
@@ -199,7 +200,8 @@ and contract details in `TASKS.md`, "Phase 2 acceptance tests"):
    validate as exactly 1 item. The no-web-result clause is appended after
    the original assumption note exactly once. `kjToKcal(418.4) = 100`.
 6. **P2-AC-6 (AC-2, AC-14, AC-34):** `POST /api/ai/estimate` and
-   `POST /api/ai/correct` (both `maxDuration = 60`) return 401 for missing,
+   `POST /api/ai/correct` (both `maxDuration = 220`, raised with the 100s
+   text timeout in RYA-82) return 401 for missing,
    bogus, or revoked sessions before any provider call; text/correction over
    1000 chars returns 400 `VALIDATION_ERROR`; a missing correction entry
    returns 404 `ENTRY_NOT_FOUND`; terminal provider failure returns 502

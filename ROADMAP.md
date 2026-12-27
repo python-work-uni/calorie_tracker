@@ -595,11 +595,12 @@ Recorded rather than guessed; each blocks only its named phase task(s).
   budgets approved 2026-12-15:** Tavily search timeout 6s (max 5 results);
   Firecrawl selective scrape timeout 8s (max 1 URL per request, only when
   Tavily snippets lack complete nutrition figures, truncated to 4,000
-  chars); AI provider timeout 15s primary + 15s single fallback retry
-  (route `maxDuration = 60` on Vercel); max 1,000 chars per text/correction
-  prompt; max 20 items per AI response; in-app soft rate limit of 20 AI
-  requests/minute per session (monthly spend caps enforced at provider
-  dashboards). **Phase 3 numeric budgets approved 2026-12-18:** max 4
+  chars); AI provider timeout 100s primary + 100s single fallback retry
+  (route `maxDuration = 220` on Vercel; text timeout raised from 15s and
+  route cap from 60 by RYA-82 on 2026-12-27); max 1,000 chars per
+  text/correction prompt; max 20 items per AI response; in-app soft rate
+  limit of 20 AI requests/minute per session (monthly spend caps enforced
+  at provider dashboards). **Phase 3 numeric budgets approved 2026-12-18:** max 4
   photos per submission with client-side resize/JPEG compression to
   <=1600px long edge and <=1 MB per photo (<=3.5 MB total payload, staying
   under Vercel's 4.5 MB body limit); max 60s / <=3.5 MB audio recording
@@ -616,7 +617,7 @@ Recorded rather than guessed; each blocks only its named phase task(s).
   client-side resize/compression for up to 4 photos (<=1600px long edge,
   <=1 MB each, <=3.5 MB total); <=500 ms app-side overhead for
   input-to-preview routes excluding upstream AI/search inference (bounded
-  by 15s text, 20s vision/voice, 6s OFF/Tavily, 8s Firecrawl).
+  by 100s text, 20s vision/voice, 6s OFF/Tavily, 8s Firecrawl).
 - **U6 PWA installability specifics (Phases 1 and 5):** manifest/display
   behaviour differences across Firefox Android, Chrome, and Brave are
   verified on device; Phase 1 ships the standard manifest and Phase 5

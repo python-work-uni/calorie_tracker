@@ -51,7 +51,7 @@ test("P2-T5: Phase 2 migration adds ai_settings jsonb to public.settings and the
   assert.match(down, /drop column[^;]*ai_settings/i, "down migration must drop the ai_settings column");
 });
 
-test("AC-34/P2-T4: AI route handlers exist as POST handlers with maxDuration = 60 and session validation", () => {
+test("AC-34/P2-T4: AI route handlers exist as POST handlers with maxDuration = 220 and session validation", () => {
   const estimatePath = path.join(root, "src/app/api/ai/estimate/route.ts");
   const correctPath = path.join(root, "src/app/api/ai/correct/route.ts");
   assert.ok(existsSync(estimatePath), "src/app/api/ai/estimate/route.ts must exist (P2-T4)");
@@ -60,7 +60,7 @@ test("AC-34/P2-T4: AI route handlers exist as POST handlers with maxDuration = 6
     ["estimate", readFileSync(estimatePath, "utf8")],
     ["correct", readFileSync(correctPath, "utf8")],
   ]) {
-    assert.match(file, /export\s+const\s+maxDuration\s*=\s*60/, `${label} route must export maxDuration = 60 (U5)`);
+    assert.match(file, /export\s+const\s+maxDuration\s*=\s*220/, `${label} route must export maxDuration = 220 (U5)`);
     assert.match(file, /export\s+async\s+function\s+POST/, `${label} route must export an async POST handler`);
     assert.match(file, /validateSession/, `${label} route must validate the server-side session (AC-2)`);
   }
