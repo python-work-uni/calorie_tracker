@@ -718,8 +718,20 @@ test("P5-AC-2/P5-T1: PostgREST backend preserves frozen target snapshots, cleans
   assert.equal(groupPosts.length, 1, "multi-item submission must insert exactly one entry_groups row");
   assert.equal(groupPosts[0].body.id, grouped[0].groupId);
   assert.equal(groupPosts[0].body.local_date, "2030-05-11");
-  const entryPosts = successFake.calls.filter((call) => call.table === "entries" && call.method === "POST");
-  assert.ok(entryPosts.filter((call) => call.body.group_id === grouped[0].groupId).length === 2);
+  const entryPosts = successFake.calls.filter(
+    (call) =>
+      call.table === "entries" &&
+      call.method === "POST" &&
+      (Array.isArray(call.body) ? call.body : [call.body]).some((row) => row.group_id === grouped[0].groupId),
+  );
+  // Phase 7 (P7-AC-5) batches all entries of a multi-item submission into one POST.
+  assert.equal(entryPosts.length, 1, "multi-item submission must insert entries in one batched POST (P7-AC-5)");
+  assert.ok(Array.isArray(entryPosts[0].body), "batched entries POST body must be a JSON array (P7-AC-5)");
+  assert.equal(entryPosts[0].body.length, 2);
+  assert.ok(
+    entryPosts[0].body.every((row) => row.group_id === grouped[0].groupId),
+    "every batched entry row must share the submission group_id",
+  );
 
   // Partial failure during entries insert: cleanup deletes inserted entries + group, key not leaked.
   let entryInsertAttempts = 0;
@@ -727,7 +739,7 @@ test("P5-AC-2/P5-T1: PostgREST backend preserves frozen target snapshots, cleans
     failOn: (call) => {
       if (call.table === "entries" && call.method === "POST") {
         entryInsertAttempts += 1;
-        if (entryInsertAttempts === 2) {
+        if (entryInsertAttempts === 1) {
           return jsonResponse({ message: "insert failed for simulated outage" }, 500);
         }
       }

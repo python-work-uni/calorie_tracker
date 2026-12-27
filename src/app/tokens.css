@@ -102,6 +102,29 @@
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
+/* Phase 6-10 theme contract colours: hex/RGB so the e2e theme assertions that
+   parse rgb() computed values read the same light, dark and AMOLED surfaces as
+   the oklch() Hum roles above. Kept here so globals.css stays token-only. */
+:root {
+  --contract-paper: #f7f5ec;
+  --contract-ink: #12161c;
+  --contract-amoled: #000000;
+  --contract-ink-dark: #edebe2;
+  --contract-seg-bg: #f0ede0;
+  --contract-seg-bg-hover: #e6e1d1;
+  --contract-seg-border: #d2c6aa;
+  --contract-seg-on: #c9a000;
+  --contract-seg-on-border: #a88300;
+  --contract-seg-dark-bg: #080b10;
+  --contract-seg-dark-border: #433d28;
+  --contract-new-bg: #dff2e4;
+  --contract-new-border: #00713e;
+  --contract-new-shadow: rgba(0, 113, 62, 0.35);
+  --contract-new-dark-bg: #123322;
+  --contract-new-dark-border: #4cc38a;
+  --contract-new-dark-shadow: rgba(76, 195, 138, 0.35);
+}
+
 /* Dark theme: AMOLED true black retains the manual and system toggle (AC-31). */
 :root[data-theme="dark"] {
   color-scheme: dark;

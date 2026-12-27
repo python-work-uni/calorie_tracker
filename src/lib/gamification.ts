@@ -48,21 +48,48 @@ export const XP_PER_BADGE = 25;
 export const XP_PER_LEVEL = 100;
 
 export function computeGamification(input: {
-  entries: FoodEntry[];
+  entries?: FoodEntry[];
+  dailyTotals?: Array<{ localDate: string; kcal: number }>;
   snapshots: TargetSnapshot[];
   currentGoal: DailyGoalLike;
   todayLocalDate: string;
 }): GamificationSummary {
-  const { entries, snapshots, currentGoal, todayLocalDate } = input;
-  const active = entries.filter((e) => !e.deletedAt);
-  const dayTotals = new Map<string, { kcal: number; proteinG: number }>();
-  for (const entry of active) {
-    const existing = dayTotals.get(entry.localDate);
-    if (existing) {
-      existing.kcal += entry.kcal;
-      existing.proteinG += entry.proteinG;
-    } else {
-      dayTotals.set(entry.localDate, { kcal: entry.kcal, proteinG: entry.proteinG });
+  const { snapshots, currentGoal, todayLocalDate } = input;
+  // Protein is only known when full entries are supplied (or when the caller
+  // forwards today's entries). The lightweight dailyTotals path (P8-AC-2)
+  // carries date + kcal only, so it cannot mark the protein goal done.
+  const hasEntries = Array.isArray(input.entries);
+  const dayTotals = new Map<string, { kcal: number; proteinG?: number }>();
+  if (Array.isArray(input.dailyTotals)) {
+    for (const total of input.dailyTotals) {
+      dayTotals.set(total.localDate, { kcal: total.kcal });
+    }
+    // When full entries are also supplied (e.g. today's day view), record
+    // today's protein total from them without changing kcal totals.
+    if (hasEntries) {
+      let todayProtein = 0;
+      let todayHasEntry = false;
+      for (const entry of input.entries!) {
+        if (entry.deletedAt) continue;
+        if (entry.localDate !== todayLocalDate) continue;
+        todayHasEntry = true;
+        todayProtein += entry.proteinG;
+      }
+      if (todayHasEntry) {
+        const existing = dayTotals.get(todayLocalDate);
+        if (existing) existing.proteinG = todayProtein;
+      }
+    }
+  } else {
+    const active = (input.entries ?? []).filter((e) => !e.deletedAt);
+    for (const entry of active) {
+      const existing = dayTotals.get(entry.localDate);
+      if (existing) {
+        existing.kcal += entry.kcal;
+        existing.proteinG = (existing.proteinG ?? 0) + entry.proteinG;
+      } else {
+        dayTotals.set(entry.localDate, { kcal: entry.kcal, proteinG: entry.proteinG });
+      }
     }
   }
 
@@ -127,7 +154,11 @@ export function computeGamification(input: {
     {
       id: "protein",
       label: "Reach your protein target",
-      done: todayTotal !== undefined && todayProteinTarget > 0 && todayTotal.proteinG >= todayProteinTarget,
+      done:
+        todayTotal !== undefined &&
+        todayTotal.proteinG !== undefined &&
+        todayProteinTarget > 0 &&
+        todayTotal.proteinG >= todayProteinTarget,
     },
     {
       id: "calories",

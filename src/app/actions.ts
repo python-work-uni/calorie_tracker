@@ -15,20 +15,17 @@ import {
   applyManualOverride,
   createEntriesSubmission,
   createEntry,
-  currentTarget,
   deleteFavoriteMeal,
   deletePantryItem,
   deleteWeightCheckIn,
   getEntryById,
   getSettings,
   listAllEntries,
-  listEntries,
   listFavoriteMeals,
   listPantryItems,
-  listSnapshots,
+  listRecentEntries,
   listWeightCheckIns,
   restoreEntry,
-  resolveStoredTarget,
   saveFavoriteMeal,
   savePantryItem,
   saveWeightCheckIn,
@@ -37,7 +34,6 @@ import {
   updateEntry,
   updateSettings,
   type AiSettings,
-  type AppSettings,
   type EntryInput,
   type FavoriteMeal,
   type FavoriteMealInput,
@@ -46,10 +42,15 @@ import {
   type PantryItemInput,
   type WeightCheckIn,
 } from "@/lib/store";
-import { resolveAiConfig } from "@/lib/ai/config";
+import {
+  loadDashboardData,
+  loadTrendsData,
+  type DashboardMutationResult,
+  type DashboardSnapshot,
+} from "@/lib/dashboard-data";
+import type { DayView, PublicSettings, TrendsData } from "@/lib/dashboard-data";
 import { scaleByGrams, scaleByQuantity } from "@/lib/scaling";
 import { localDateKey } from "@/lib/dates";
-import { computeGamification, type GamificationSummary } from "@/lib/gamification";
 import {
   buildRelogEntriesFromFavorite,
   buildRelogEntriesFromPantry,
@@ -57,12 +58,10 @@ import {
   deriveRecentMeals,
   type RecentMeal,
 } from "@/lib/favorites";
-import {
-  buildCalorieSeries,
-  buildWeightTrend,
-  recalculateTdeeForWeight,
-} from "@/lib/trends";
+import { recalculateTdeeForWeight } from "@/lib/trends";
 import type { GoalSelection, TdeeProfile } from "@/lib/tdee";
+
+export type { DayView, PublicSettings, TrendsData } from "@/lib/dashboard-data";
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -71,6 +70,10 @@ function todayLocalDate(): string {
 }
 
 function resolveDeviceToday(candidate?: string): string {
+  return candidate && ISO_DATE_RE.test(candidate) ? candidate : todayLocalDate();
+}
+
+function snapshotDate(candidate?: string): string {
   return candidate && ISO_DATE_RE.test(candidate) ? candidate : todayLocalDate();
 }
 
@@ -85,22 +88,24 @@ async function requireSession(): Promise<void> {
   // expiry; re-issue the cookie with a fresh 180-day Max-Age so the
   // browser does not drop it 180 days after login regardless of activity.
   // Cookies can only be set in Server Actions/Route Handlers, not Server
-  // Components — every app open validates via getDay below, so this is
-  // where renewal happens.
+  // Components — app opens renew via /api/session/renew and every action.
   cookieStore.set(SESSION_COOKIE, token, sessionCookieOptions());
 }
 
-export type PublicSettings = Omit<AppSettings, "passcodeHash">;
+async function snapshotFor(
+  localDate: string,
+  deviceToday?: string,
+): Promise<DashboardSnapshot> {
+  return loadDashboardData({
+    localDate,
+    ...(deviceToday ? { deviceToday } : {}),
+  });
+}
 
-export interface DayView {
-  date: string;
-  entries: FoodEntry[];
-  target: { kcal: number; proteinG: number; carbsG: number; fatG: number; kind: "limit" | "surplus" };
-  settings: PublicSettings;
-  // Non-secret effective provider/model summary (AC-3, P2-T5).
-  aiConfigSummary: ReturnType<typeof resolveAiConfig>;
-  // Phase 4 streak, weekly target-hit dots, and milestone badges (AC-32).
-  gamification: GamificationSummary;
+export interface FavoritesAndRecents {
+  pantryItems: PantryItem[];
+  favoriteMeals: FavoriteMeal[];
+  recentMeals: RecentMeal[];
 }
 
 export interface ConfirmedAiItem {
@@ -117,67 +122,53 @@ export interface ConfirmedAiItem {
 
 export async function getDay(localDate: string, deviceToday?: string): Promise<DayView> {
   await requireSession();
-  const settings = await getSettings();
-  // Snapshot for the date if one was frozen; otherwise materialise the
-  // currently active target for this date so later goal changes cannot
-  // retroactively rewrite it (AC-25/AC-30).
-  const resolved = await resolveStoredTarget(localDate);
-  const publicSettings: PublicSettings = {
-    foodDefaults: settings.foodDefaults,
-    aiSettings: settings.aiSettings,
-    theme: settings.theme,
-    goal: settings.goal,
-    manualGoal: settings.manualGoal,
-    tdeeProfile: settings.tdeeProfile,
-    tdeeGoalSelection: settings.tdeeGoalSelection,
-    autoRecalcTdee: settings.autoRecalcTdee,
-  };
-  return {
-    date: localDate,
-    entries: await listEntries(localDate),
-    target: {
-      kcal: resolved.kcal,
-      proteinG: resolved.proteinG,
-      carbsG: resolved.carbsG,
-      fatG: resolved.fatG,
-      kind: resolved.kind,
-    },
-    settings: publicSettings,
-    aiConfigSummary: resolveAiConfig(process.env, settings.aiSettings),
-    gamification: computeGamification({
-      entries: await listAllEntries(),
-      snapshots: await listSnapshots(),
-      currentGoal: await currentTarget(),
-      todayLocalDate: resolveDeviceToday(deviceToday),
-    }),
-  };
+  // DayView includes the gamification summary computed from shared reads.
+  const snapshot = await loadDashboardData({
+    localDate,
+    todayLocalDate: resolveDeviceToday(deviceToday),
+  });
+  return snapshot.day;
 }
 
-export async function addManualEntry(input: {
-  localDate: string;
-  name: string;
-  kcal: number;
-  proteinG: number;
-  carbsG: number;
-  fatG: number;
-  grams: number | null;
-  quantity: number | null;
-  unit: string | null;
-}): Promise<FoodEntry> {
+export async function addManualEntry(
+  input: {
+    localDate: string;
+    name: string;
+    kcal: number;
+    proteinG: number;
+    carbsG: number;
+    fatG: number;
+    grams: number | null;
+    quantity: number | null;
+    unit: string | null;
+  },
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entry: FoodEntry }>> {
   await requireSession();
-  return await createEntry(input);
+  const entry = await createEntry(input);
+  const snapshot = await snapshotFor(input.localDate, deviceToday);
+  return { entry, ...snapshot };
 }
 
 // Multi-item submission: items saved together share a group (AC-17).
-export async function addManualEntries(inputs: EntryInput[]): Promise<FoodEntry[]> {
+export async function addManualEntries(
+  inputs: EntryInput[],
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entries: FoodEntry[] }>> {
   await requireSession();
-  return await createEntriesSubmission(inputs);
+  const entries = await createEntriesSubmission(inputs);
+  const snapshot = await snapshotFor(inputs[0]?.localDate ?? todayLocalDate(), deviceToday);
+  return { entries, ...snapshot };
 }
 
 // The ONLY persisting path for AI estimates (AC-14): the /api/ai routes
 // never save; Preview & Confirm calls this. Multi-item saves are grouped
 // (AC-17) on the viewed/backdated date (AC-24) with assumption notes (AC-15).
-export async function confirmAiEntries(localDate: string, items: ConfirmedAiItem[]): Promise<FoodEntry[]> {
+export async function confirmAiEntries(
+  localDate: string,
+  items: ConfirmedAiItem[],
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entries: FoodEntry[] }>> {
   await requireSession();
   const inputs: EntryInput[] = items.map((item) => ({
     localDate,
@@ -192,7 +183,9 @@ export async function confirmAiEntries(localDate: string, items: ConfirmedAiItem
     groupId: null,
     assumptionNote: item.assumptionNote ?? null,
   }));
-  return await createEntriesSubmission(inputs);
+  const entries = await createEntriesSubmission(inputs);
+  const snapshot = await snapshotFor(localDate, deviceToday);
+  return { entries, ...snapshot };
 }
 
 // Confirming an AI correction updates the entry in place, preserving id,
@@ -200,9 +193,14 @@ export async function confirmAiEntries(localDate: string, items: ConfirmedAiItem
 export async function confirmEntryCorrection(
   entryId: string,
   patch: ConfirmedAiItem,
-): Promise<FoodEntry | null> {
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entry: FoodEntry | null }>> {
   await requireSession();
-  if (!(await getEntryById(entryId))) return null;
+  const existing = await getEntryById(entryId);
+  if (!existing) {
+    const snapshot = await snapshotFor(todayLocalDate(), deviceToday);
+    return { entry: null, ...snapshot };
+  }
   const clean: Partial<
     Pick<FoodEntry, "name" | "kcal" | "proteinG" | "carbsG" | "fatG" | "grams" | "quantity" | "unit" | "assumptionNote">
   > = {};
@@ -215,18 +213,30 @@ export async function confirmEntryCorrection(
   if (patch.quantity !== undefined) clean.quantity = patch.quantity ?? null;
   if (patch.unit !== undefined) clean.unit = patch.unit ?? null;
   if (patch.assumptionNote !== undefined) clean.assumptionNote = patch.assumptionNote ?? null;
-  return await updateEntry(entryId, clean);
+  const entry = await updateEntry(entryId, clean);
+  const snapshot = await snapshotFor(existing.localDate, deviceToday);
+  return { entry, ...snapshot };
 }
 
 // Save a packaged product from a label photo or barcode scan into
 // Favorites/Pantry (P3-T3, AC-22); session-guarded like every action.
-export async function savePantryItemAction(input: PantryItemInput): Promise<PantryItem> {
+export async function savePantryItemAction(
+  input: PantryItemInput,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ pantryItem: PantryItem }>> {
   await requireSession();
-  return await savePantryItem(input);
+  const pantryItem = await savePantryItem(input);
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { pantryItem, ...snapshot };
 }
 
 // Non-secret AI provider/model switcher persistence (P2-T5, AC-5/AC-3).
-export async function saveAiSettings(input: AiSettings): Promise<void> {
+export async function saveAiSettings(
+  input: AiSettings,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ settings: PublicSettings }>> {
   await requireSession();
   const primaryProvider =
     input.primaryProvider === "openrouter" || input.primaryProvider === "opencode_go"
@@ -239,6 +249,8 @@ export async function saveAiSettings(input: AiSettings): Promise<void> {
       openrouterModel: typeof input.openrouterModel === "string" ? input.openrouterModel : "",
     },
   });
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { settings: snapshot.day.settings, ...snapshot };
 }
 
 export async function editEntry(
@@ -252,86 +264,137 @@ export async function editEntry(
     grams: number | null;
     quantity: number | null;
     unit: string | null;
-  }
-): Promise<void> {
+  },
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entry: FoodEntry | null }>> {
   await requireSession();
-  await updateEntry(id, patch);
+  const existing = await getEntryById(id);
+  const entry = await updateEntry(id, patch);
+  const snapshot = await snapshotFor(existing?.localDate ?? todayLocalDate(), deviceToday);
+  return { entry, ...snapshot };
 }
 
-export async function scaleEntryByGrams(id: string, grams: number): Promise<void> {
+export async function scaleEntryByGrams(
+  id: string,
+  grams: number,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entry: FoodEntry | null }>> {
   await requireSession();
-  const all = await listAllEntries();
-  const found = all.find((e) => e.id === id);
-  if (!found) return;
+  const found = await getEntryById(id);
+  if (!found) {
+    const snapshot = await snapshotFor(todayLocalDate(), deviceToday);
+    return { entry: null, ...snapshot };
+  }
   const scaled = scaleByGrams(found, grams);
-  await updateEntry(id, {
+  const entry = await updateEntry(id, {
     kcal: scaled.kcal,
     proteinG: scaled.proteinG,
     carbsG: scaled.carbsG,
     fatG: scaled.fatG,
     grams: scaled.grams ?? null,
   });
+  const snapshot = await snapshotFor(found.localDate, deviceToday);
+  return { entry, ...snapshot };
 }
 
-export async function scaleEntryByMultiplier(id: string, multiplier: number): Promise<void> {
+export async function scaleEntryByMultiplier(
+  id: string,
+  multiplier: number,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entry: FoodEntry | null }>> {
   await requireSession();
-  const found = (await listAllEntries()).find((e) => e.id === id);
-  if (!found) return;
+  const found = await getEntryById(id);
+  if (!found) {
+    const snapshot = await snapshotFor(todayLocalDate(), deviceToday);
+    return { entry: null, ...snapshot };
+  }
   const scaled = scaleByQuantity(found, multiplier);
-  await updateEntry(id, {
+  const entry = await updateEntry(id, {
     kcal: scaled.kcal,
     proteinG: scaled.proteinG,
     carbsG: scaled.carbsG,
     fatG: scaled.fatG,
     quantity: scaled.quantity ?? null,
   });
+  const snapshot = await snapshotFor(found.localDate, deviceToday);
+  return { entry, ...snapshot };
 }
 
-export async function deleteEntry(id: string): Promise<void> {
+export async function deleteEntry(
+  id: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ deleted: boolean }>> {
   await requireSession();
-  await softDeleteEntry(id);
+  const existing = await getEntryById(id);
+  const deleted = await softDeleteEntry(id);
+  const snapshot = await snapshotFor(existing?.localDate ?? todayLocalDate(), deviceToday);
+  return { deleted, ...snapshot };
 }
 
-export async function undoDeleteEntry(id: string): Promise<void> {
+export async function undoDeleteEntry(
+  id: string,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ restored: boolean }>> {
   await requireSession();
-  await restoreEntry(id);
+  const restored = await restoreEntry(id);
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { restored, ...snapshot };
 }
 
-export async function saveFoodDefaults(input: {
-  meatVegDefault: "raw" | "cooked";
-  riceDefault: "cooked" | "raw";
-  extraRules: string;
-}): Promise<void> {
+export async function saveFoodDefaults(
+  input: {
+    meatVegDefault: "raw" | "cooked";
+    riceDefault: "cooked" | "raw";
+    extraRules: string;
+  },
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ settings: PublicSettings }>> {
   await requireSession();
   await updateSettings({ foodDefaults: input });
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { settings: snapshot.day.settings, ...snapshot };
 }
 
-export async function saveTheme(theme: "system" | "light" | "dark"): Promise<void> {
+export async function saveTheme(
+  theme: "system" | "light" | "dark",
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ settings: PublicSettings }>> {
   await requireSession();
   await updateSettings({ theme });
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { settings: snapshot.day.settings, ...snapshot };
 }
 
 export async function applyGoal(
   localDate: string,
   goal: { kcal: number; proteinG: number; carbsG: number; fatG: number; kind: "limit" | "surplus" },
   meta?: { profile: TdeeProfile; selection: GoalSelection },
-): Promise<void> {
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ settings: PublicSettings }>> {
   await requireSession();
   await setGoalForDate(localDate, goal);
   await updateSettings({
     manualGoal: null,
     ...(meta ? { tdeeProfile: meta.profile, tdeeGoalSelection: meta.selection } : {}),
   });
+  const snapshot = await snapshotFor(localDate, deviceToday);
+  return { settings: snapshot.day.settings, ...snapshot };
 }
 
 export async function overrideGoal(
   input: { kcal: number; proteinG: number; carbsG: number; fatG: number },
-  localDate: string
-): Promise<void> {
+  localDate: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ settings: PublicSettings }>> {
   await requireSession();
   // Written as the viewed date's snapshot so the override takes effect
   // for that day at any time, even if a goal snapshot already exists (AC-30).
   await applyManualOverride(localDate, input);
+  const snapshot = await snapshotFor(localDate, deviceToday);
+  return { settings: snapshot.day.settings, ...snapshot };
 }
 
 // ---------------------------------------------------------------------------
@@ -353,110 +416,132 @@ function favoriteItemFromEntry(entry: FoodEntry) {
   };
 }
 
-export async function getFavoritesAndRecents(): Promise<{
-  pantryItems: PantryItem[];
-  favoriteMeals: FavoriteMeal[];
-  recentMeals: RecentMeal[];
-}> {
+export async function getFavoritesAndRecents(): Promise<FavoritesAndRecents> {
   await requireSession();
   return {
     pantryItems: await listPantryItems(),
     favoriteMeals: await listFavoriteMeals(),
-    recentMeals: deriveRecentMeals(await listAllEntries()),
+    recentMeals: deriveRecentMeals(await listRecentEntries()),
   };
 }
 
-export async function saveEntryToFavorites(entryId: string, name?: string): Promise<FavoriteMeal> {
+export async function saveEntryToFavorites(
+  entryId: string,
+  name?: string,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ favorite: FavoriteMeal }>> {
   await requireSession();
   const entry = await getEntryById(entryId);
   if (!entry) throw new Error("Entry not found.");
-  return await saveFavoriteMeal({
+  const favorite = await saveFavoriteMeal({
     name: name?.trim() || entry.name,
     items: [favoriteItemFromEntry(entry)],
   });
+  const date =
+    localDate && ISO_DATE_RE.test(localDate) ? localDate : entry.localDate;
+  const snapshot = await snapshotFor(date, deviceToday);
+  return { favorite, ...snapshot };
 }
 
-export async function saveGroupToFavorites(groupId: string, name?: string): Promise<FavoriteMeal> {
+export async function saveGroupToFavorites(
+  groupId: string,
+  name?: string,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ favorite: FavoriteMeal }>> {
   await requireSession();
   const entries = (await listAllEntries()).filter((e) => e.groupId === groupId);
   if (entries.length === 0) throw new Error("Grouped meal not found.");
-  return await saveFavoriteMeal({
+  const favorite = await saveFavoriteMeal({
     name: name?.trim() || entries.map((e) => e.name).join(" + "),
     items: entries.map(favoriteItemFromEntry),
   });
+  const date =
+    localDate && ISO_DATE_RE.test(localDate) ? localDate : entries[0].localDate;
+  const snapshot = await snapshotFor(date, deviceToday);
+  return { favorite, ...snapshot };
 }
 
-export async function saveFavoriteMealAction(input: FavoriteMealInput): Promise<FavoriteMeal> {
+export async function saveFavoriteMealAction(
+  input: FavoriteMealInput,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ favorite: FavoriteMeal }>> {
   await requireSession();
-  return await saveFavoriteMeal(input);
+  const favorite = await saveFavoriteMeal(input);
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { favorite, ...snapshot };
 }
 
-export async function deleteFavoriteMealAction(id: string): Promise<boolean> {
+export async function deleteFavoriteMealAction(
+  id: string,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ removed: boolean }>> {
   await requireSession();
-  return await deleteFavoriteMeal(id);
+  const removed = await deleteFavoriteMeal(id);
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { removed, ...snapshot };
 }
 
-export async function deletePantryItemAction(id: string): Promise<boolean> {
+export async function deletePantryItemAction(
+  id: string,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ removed: boolean }>> {
   await requireSession();
-  return await deletePantryItem(id);
+  const removed = await deletePantryItem(id);
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { removed, ...snapshot };
 }
 
 export async function relogPantryItem(
   pantryId: string,
   localDate: string,
   opts: { grams?: number } = {},
-): Promise<FoodEntry[]> {
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entries: FoodEntry[] }>> {
   await requireSession();
   const item = (await listPantryItems()).find((p) => p.id === pantryId);
   if (!item) throw new Error("Pantry item not found.");
-  return await createEntriesSubmission(buildRelogEntriesFromPantry(item, localDate, opts));
+  const entries = await createEntriesSubmission(buildRelogEntriesFromPantry(item, localDate, opts));
+  const snapshot = await snapshotFor(localDate, deviceToday);
+  return { entries, ...snapshot };
 }
 
-export async function relogFavoriteMeal(favoriteId: string, localDate: string): Promise<FoodEntry[]> {
+export async function relogFavoriteMeal(
+  favoriteId: string,
+  localDate: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entries: FoodEntry[] }>> {
   await requireSession();
   const favorite = (await listFavoriteMeals()).find((f) => f.id === favoriteId);
   if (!favorite) throw new Error("Favorite meal not found.");
-  return await createEntriesSubmission(buildRelogEntriesFromFavorite(favorite, localDate));
+  const entries = await createEntriesSubmission(buildRelogEntriesFromFavorite(favorite, localDate));
+  const snapshot = await snapshotFor(localDate, deviceToday);
+  return { entries, ...snapshot };
 }
 
 export async function relogRecentMeal(
   recent: RecentMeal | string,
   localDate: string,
-): Promise<FoodEntry[]> {
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ entries: FoodEntry[] }>> {
   await requireSession();
   const resolved =
     typeof recent === "string"
-      ? deriveRecentMeals(await listAllEntries()).find((r) => r.key === recent)
+      ? deriveRecentMeals(await listRecentEntries()).find((r) => r.key === recent)
       : recent;
   if (!resolved) throw new Error("Recent meal not found.");
-  return await createEntriesSubmission(buildRelogEntriesFromRecent(resolved, localDate));
+  const entries = await createEntriesSubmission(buildRelogEntriesFromRecent(resolved, localDate));
+  const snapshot = await snapshotFor(localDate, deviceToday);
+  return { entries, ...snapshot };
 }
 
-export async function getTrendsView(anchorDate: string) {
+export async function getTrendsView(anchorDate: string): Promise<TrendsData> {
   await requireSession();
-  const entries = await listAllEntries();
-  const snapshots = await listSnapshots();
-  const currentGoal = await currentTarget();
-  const weightCheckIns = await listWeightCheckIns();
-  return {
-    series7: buildCalorieSeries({
-      entries,
-      snapshots,
-      currentGoal,
-      anchorDate,
-      days: 7,
-    }),
-    series30: buildCalorieSeries({
-      entries,
-      snapshots,
-      currentGoal,
-      anchorDate,
-      days: 30,
-    }),
-    weightCheckIns,
-    weightTrend: buildWeightTrend(weightCheckIns),
-    autoRecalcTdee: (await getSettings()).autoRecalcTdee,
-  };
+  return loadTrendsData({ localDate: anchorDate });
 }
 
 export async function logWeightCheckIn(input: {
@@ -464,7 +549,8 @@ export async function logWeightCheckIn(input: {
   weightKg: number;
   note?: string | null;
   todayLocalDate?: string;
-}): Promise<WeightCheckIn> {
+  snapshotDate?: string;
+}): Promise<DashboardMutationResult<{ record: WeightCheckIn }>> {
   await requireSession();
   const record = await saveWeightCheckIn({
     localDate: input.localDate,
@@ -473,7 +559,12 @@ export async function logWeightCheckIn(input: {
   });
   const settings = await getSettings();
   const checkIns = await listWeightCheckIns();
-  const latest = checkIns[checkIns.length - 1];
+  const effectiveToday = resolveDeviceToday(input.todayLocalDate);
+  // Ignore future-dated check-ins (e.g. another timezone) when deciding whether
+  // this weigh-in is the latest one that should recalculate today's goal.
+  const eligible = checkIns.filter((c) => c.localDate <= effectiveToday);
+  const latest = eligible[eligible.length - 1];
+  let recalculatedToday = false;
   if (
     settings.autoRecalcTdee &&
     settings.tdeeProfile &&
@@ -486,24 +577,48 @@ export async function logWeightCheckIn(input: {
       settings.tdeeGoalSelection,
       record.weightKg,
     );
-    const effectiveToday = resolveDeviceToday(input.todayLocalDate);
     await setGoalForDate(effectiveToday, recalculated);
     await updateSettings({
       manualGoal: null,
       tdeeProfile: { ...settings.tdeeProfile, weightKg: record.weightKg },
     });
+    recalculatedToday = true;
   }
-  return record;
+  const localDate =
+    input.snapshotDate && ISO_DATE_RE.test(input.snapshotDate)
+      ? input.snapshotDate
+      : recalculatedToday
+        ? effectiveToday
+        : record.localDate;
+  const snapshot = await snapshotFor(localDate, effectiveToday);
+  return { record, ...snapshot };
 }
 
-export async function deleteWeightCheckInAction(id: string): Promise<boolean> {
+export async function deleteWeightCheckInAction(
+  id: string,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ removed: boolean }>> {
   await requireSession();
-  return await deleteWeightCheckIn(id);
+  let targetDate = localDate && ISO_DATE_RE.test(localDate) ? localDate : null;
+  if (!targetDate) {
+    const checkIns = await listWeightCheckIns();
+    targetDate = checkIns.find((checkIn) => checkIn.id === id)?.localDate ?? null;
+  }
+  const removed = await deleteWeightCheckIn(id);
+  const snapshot = await snapshotFor(targetDate ?? todayLocalDate(), deviceToday);
+  return { removed, ...snapshot };
 }
 
-export async function saveAutoRecalcTdee(enabled: boolean): Promise<void> {
+export async function saveAutoRecalcTdee(
+  enabled: boolean,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ settings: PublicSettings }>> {
   await requireSession();
   await updateSettings({ autoRecalcTdee: enabled === true });
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { settings: snapshot.day.settings, ...snapshot };
 }
 
 export async function changePasscode(current: string, next: string): Promise<{ ok: boolean; error?: string }> {

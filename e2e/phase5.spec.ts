@@ -76,6 +76,15 @@ async function signIn(page: Page, passcode = "changeme") {
   await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
 }
 
+async function expandSettings(page: Page) {
+  const btn = page.locator("button[aria-expanded]").filter({ hasText: /^Settings$/i }).first();
+  if ((await btn.count()) === 0) return;
+  if ((await btn.getAttribute("aria-expanded")) === "false") {
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
+  }
+}
+
 async function sessionToken(page: Page): Promise<string> {
   const cookies = await page.context().cookies();
   const session = cookies.find((c) => c.name === "session");
@@ -210,6 +219,7 @@ test("AC-1/AC-2/P5-AC-3/P5-AC-4/P5-AC-5/P5-T2/P5-T3: PWA assets are reachable, h
   const oldCookie = `session=${oldToken}`;
 
   // Change passcode through Settings -> all sessions revoked server-side.
+  await expandSettings(page);
   await page.getByPlaceholder("Current passcode").fill("changeme");
   await page.getByPlaceholder("New passcode (6+ characters)").fill("phase5-passcode");
   await page.getByRole("button", { name: "Change passcode" }).click();
@@ -237,6 +247,7 @@ test("AC-1/AC-2/P5-AC-3/P5-AC-4/P5-AC-5/P5-T2/P5-T3: PWA assets are reachable, h
   expect(newTokenRes.status(), "new passcode sign-in must create a valid session").toBe(200);
 
   // Restore dev fallback passcode for any later tests/re-runs on the same server.
+  await expandSettings(page);
   await page.getByPlaceholder("Current passcode").fill("phase5-passcode");
   await page.getByPlaceholder("New passcode (6+ characters)").fill("changeme");
   await page.getByRole("button", { name: "Change passcode" }).click();

@@ -31,6 +31,17 @@ async function signIn(page: Page) {
   await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
 }
 
+async function expandDisclosure(page: Page, key: "history" | "tdee" | "settings") {
+  const re =
+    key === "history" ? /History & Trends/i : key === "tdee" ? /TDEE calculator/i : /^Settings$/i;
+  const btn = page.locator("button[aria-expanded]").filter({ hasText: re }).first();
+  if ((await btn.count()) === 0) return;
+  if ((await btn.getAttribute("aria-expanded")) === "false") {
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
+  }
+}
+
 test("AC-24/AC-25/AC-26/AC-30/AC-32: cross-timezone gamification, frozen yesterday snapshot, and auto-recalc clearing manual override", async ({
   browser,
 }) => {
@@ -40,6 +51,8 @@ test("AC-24/AC-25/AC-26/AC-30/AC-32: cross-timezone gamification, frozen yesterd
 
   try {
     await signIn(page);
+    await expandDisclosure(page, "tdee");
+    await expandDisclosure(page, "history");
 
     // 1. Cross-timezone gamification: logging an entry on device-local today counts toward streak and weekly dots.
     const manual = page.locator("#manual-entry");

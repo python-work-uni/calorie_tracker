@@ -20,6 +20,17 @@ async function signIn(page: Page) {
   await expect(page.getByRole("heading", { name: "Calorie Tracker" })).toBeVisible();
 }
 
+async function expandDisclosure(page: Page, key: "history" | "tdee" | "settings") {
+  const re =
+    key === "history" ? /History & Trends/i : key === "tdee" ? /TDEE calculator/i : /^Settings$/i;
+  const btn = page.locator("button[aria-expanded]").filter({ hasText: re }).first();
+  if ((await btn.count()) === 0) return;
+  if ((await btn.getAttribute("aria-expanded")) === "false") {
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
+  }
+}
+
 async function sessionCookieHeader(page: Page): Promise<string> {
   const cookies = await page.context().cookies();
   const session = cookies.find((c) => c.name === "session");
@@ -257,6 +268,7 @@ test("AC-24/AC-25/AC-32/P4-T4/P4-T7: gamification strip displays streak, 7-day t
   await expect(badges).toContainText("30-day streak");
 
   // Set a known limit target of 2000 kcal for today so hit/miss transitions are deterministic.
+  await expandDisclosure(page, "tdee");
   const tdee = page.locator("section", {
     has: page.getByRole("heading", { name: "TDEE calculator (metric)" }),
   });
@@ -295,6 +307,8 @@ test("AC-23/AC-25/AC-26/AC-30/P4-T3/P4-T7: History & Trends toggles 7d/30d chart
   page,
 }) => {
   await signIn(page);
+  await expandDisclosure(page, "tdee");
+  await expandDisclosure(page, "history");
 
   // Freeze a past day (4 days ago) with a known manual target of 1950 kcal (AC-25).
   for (let i = 0; i < 4; i++) {
@@ -368,6 +382,7 @@ test("AC-27/P4-T7: History & Trends provides one-tap Export CSV and Export JSON 
   await manual.getByRole("button", { name: "Add entry" }).click();
   await expect(dayListSection(page).getByText("p4 ui export probe")).toBeVisible();
 
+  await expandDisclosure(page, "history");
   const trends = trendsSection(page);
   await expect(trends).toBeVisible();
 

@@ -27,6 +27,568 @@
   font-display: swap;
 }
 
+
+/* Hallmark token aliases for the legacy Phase 4-10 variable names used by
+   existing dashboard components. Light values first; dark blocks follow. */
+:root,
+[data-theme="light"] {
+  --bg: var(--color-paper);
+  --fg: var(--color-ink);
+  --muted: var(--color-muted);
+  --card: var(--color-card);
+  --border: var(--color-rule);
+  --accent: var(--color-mint-deep);
+  --danger: var(--color-error);
+  --ring: var(--color-focus);
+  --composer-height: 120px;
+  /* P6-AC-2 keeps >= 44px touch targets; the Hallmark control height is 44. */
+  --control-h: 44px;
+  --control-sm: 40px;
+}
+
+[data-theme="dark"] {
+  --bg: var(--color-paper);
+  --fg: var(--color-ink);
+  --muted: var(--color-muted);
+  --card: var(--color-card);
+  --border: var(--color-rule);
+  --accent: var(--color-mint-deep);
+  --danger: var(--color-error);
+  --ring: var(--color-focus);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: var(--color-paper);
+    --fg: var(--color-ink);
+    --muted: var(--color-muted);
+    --card: var(--color-card);
+    --border: var(--color-rule);
+    --accent: var(--color-mint-deep);
+    --danger: var(--color-error);
+    --ring: var(--color-focus);
+  }
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  margin: 0;
+}
+
+/* Shared form control base (P6-AC-1/P6-AC-2): >=44px touch targets and
+   shrinkable inside narrow grids so a 412px viewport never scrolls sideways. */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: var(--space-xs) 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+/* One reusable control system (P6-AC-1) used by every button/link in the
+   dashboard. Short transitions; visible focus ring; pressed inward motion;
+   dimmed/blocked disabled + busy states; selected segmented fills. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  box-sizing: border-box;
+  padding: 10px var(--space-md);
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-secondary {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+
+.btn-destructive {
+  background: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn-segmented {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--fg);
+  border-radius: 999px;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.btn-segmented[aria-pressed="true"],
+.btn-segmented[aria-selected="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* P9-AC-3: segmented pill group wrapper keeps paired controls on one row. */
+.segmented-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2xs);
+  max-width: 100%;
+}
+
+.segmented-group .btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+}
+
+/* Phase 10: dashboard main leaves room for the fixed composer bar. The
+   bottom inset is applied inline from --composer-height (P6-AC-6). */
+.dashboard-main.composer-offset {
+  max-width: 640px;
+  margin: 0 auto;
+  padding-top: var(--space-md);
+  padding-left: var(--space-md);
+  padding-right: var(--space-md);
+}
+
+/* P9-AC-2: bottom composer action row stays on one non-wrapping line. */
+.composer-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2xs);
+  width: 100%;
+}
+
+.composer-actions .btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+  padding: 10px 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (max-width: 370px) {
+  .composer-actions {
+    gap: 3px;
+  }
+
+  .composer-actions .btn {
+    padding: 10px var(--space-2xs);
+    font-size: 12px;
+  }
+}
+
+.disclosure-toggle {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 17px;
+  padding: 10px var(--space-sm);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* P9-AC-5: visible focus ring for form controls (not only buttons). */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.97);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.22);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.btn:disabled,
+.btn[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.panel-focus:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.toast {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--composer-height, 120px) + 12px);
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .spinner,
+  .toast,
+  .entry-new,
+  [data-entry-new="true"] {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .btn:active {
+    transform: none;
+  }
+
+  .entry-new,
+  [data-entry-new="true"] {
+    transform: none;
+  }
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+/* P9-AC-4: brief highlight for newly added/re-logged/confirmed entries.
+   Static background/border/shadow cue stays visible under reduced motion. */
+.entry-new,
+[data-entry-new="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--card));
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  animation: entry-new-pop 0.35s ease-out;
+  transition:
+    background-color 300ms ease,
+    border-color 300ms ease,
+    box-shadow 300ms ease;
+}
+
+@keyframes entry-new-pop {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+}
+
+.hero-neutral {
+  color: #1a7f37;
+}
+
+.hero-amber {
+  color: #b7791f;
+}
+
+.hero-red {
+  color: #cf222e;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.macro-bar-bg {
+  background: var(--border);
+  border-radius: 999px;
+  height: 8px;
+  overflow: hidden;
+}
+
+.macro-bar-fill {
+  background: #2da44e;
+  height: 100%;
+}
+
+/* Phase 10: extracted render-isolation components use shared classes so the
+   initial client JS chunk stays small and layout stays identical. */
+.meal-composer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px var(--space-sm) calc(10px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: var(--space-xs);
+  z-index: 10;
+}
+.meal-composer > label {
+  display: grid;
+  gap: var(--space-2xs);
+  font-size: 13px;
+  min-width: 0;
+}
+.meal-composer .force-web-search-label {
+  justify-self: flex-end;
+}
+.meal-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.voice-panel {
+  padding: var(--space-md);
+  margin-top: var(--space-md);
+}
+.voice-panel h2 {
+  margin-top: 0;
+  font-size: 17px;
+}
+.voice-stack {
+  display: grid;
+  gap: var(--space-xs);
+}
+.voice-status {
+  margin: 0;
+  font-size: 13px;
+}
+.voice-status.with-spinner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.voice-actions {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+.voice-alert {
+  color: var(--danger);
+  margin: 0;
+}
+.section-panel {
+  padding: var(--space-md);
+  margin-top: var(--space-md);
+}
+.section-heading {
+  margin-top: 0;
+  font-size: 17px;
+}
+.history-panel-body {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+.tdee-panel-body {
+  margin-top: var(--space-sm);
+}
+.settings-panel-body {
+  margin-top: var(--space-xs);
+}
+.panel-card {
+  padding: var(--space-md);
+  margin-top: var(--space-md);
+}
+.stack-8 {
+  display: grid;
+  gap: var(--space-xs);
+}
+.row-wrap-8 {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.field-label {
+  display: grid;
+  gap: var(--space-2xs);
+  font-size: 13px;
+}
+.danger-text {
+  color: var(--danger);
+}
+.danger-alert {
+  color: var(--danger);
+  margin: 0;
+}
+.danger-alert-tight {
+  color: var(--danger);
+  margin-top: 0;
+}
+.barcode-video {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  background: #000;
+  object-fit: cover;
+}
+.loading-main {
+  padding: var(--space-md);
+}
+.dashboard-main.composer-offset {
+  padding-bottom: calc(var(--composer-height, 120px) + var(--space-lg));
+}
+.entries-fallback {
+  margin-top: var(--space-md);
+  display: grid;
+  gap: 10px;
+}
+.entries-fallback-card {
+  padding: var(--space-sm);
+}
+.entries-fallback-meta {
+  font-size: 13px;
+}
+.top-fallback-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.top-fallback-title {
+  font-size: 20px;
+  margin: 0;
+}
+.top-fallback-hero {
+  padding: 20px;
+  margin-top: var(--space-md);
+  text-align: center;
+}
+.top-fallback-kcal {
+  font-size: 40px;
+  font-weight: 700;
+}
+.top-fallback-target {
+  font-size: 20px;
+}
+.manual-entry-panel {
+  padding: var(--space-md);
+  margin-top: var(--space-md);
+}
+.manual-entry-title {
+  margin-top: 0;
+  font-size: 17px;
+}
+.manual-entry-hint {
+  font-size: 13px;
+}
+.manual-entry-form {
+  display: grid;
+  gap: 10px;
+}
+.manual-entry-item {
+  display: grid;
+  gap: var(--space-xs);
+}
+.manual-entry-item + .manual-entry-item {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.manual-entry-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-xs);
+}
+.manual-field {
+  display: grid;
+  gap: var(--space-2xs);
+  font-size: 13px;
+}
+.manual-entry-error {
+  color: var(--danger);
+}
+
 body {
   font-weight: 500;
   min-height: 100dvh;
@@ -1025,4 +1587,242 @@ input[type="radio"] {
   padding: var(--space-lg);
   color: var(--color-muted);
   font-size: var(--text-md);
+}
+
+
+/* Merged layer: Hallmark recipes applied over the Phase 6-10 component
+   classes (main branch) so every panel, button and field shares one skin. */
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+}
+.card {
+  box-shadow: var(--shadow-card);
+}
+.btn-segmented[aria-pressed="true"],
+.btn-segmented[aria-selected="true"] {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-color: var(--color-accent-deep);
+  box-shadow: 0 3px 0 0 var(--color-accent-deep);
+}
+.panel-card,
+.section-panel,
+.manual-entry-panel {
+  padding: var(--space-md);
+  margin-top: var(--space-md);
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.section-heading,
+.manual-entry-title {
+  font-size: var(--text-lg);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+.dashboard-main.composer-offset > .card + .card,
+.dashboard-main.composer-offset > section + section {
+  margin-top: var(--space-md);
+}
+.dashboard-main.composer-offset {
+  padding-bottom: calc(var(--composer-height, 120px) + 32px);
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky-nav);
+  background: var(--color-paper);
+  border-bottom: 1px solid var(--color-rule);
+  margin: calc(var(--space-md) * -1) calc(var(--space-md) * -1) 0;
+  padding: 0;
+}
+.topbar-inner {
+  max-width: 640px;
+  margin-inline: auto;
+  padding: var(--space-sm) var(--space-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.datenav {
+  margin-top: var(--space-md);
+}
+.hero-panel {
+  margin-top: var(--space-md);
+  padding: var(--space-md);
+}
+.hero-main {
+  gap: var(--space-md);
+  justify-content: center;
+}
+@media (max-width: 29rem) {
+  .hero-side { flex-basis: 100%; }
+  .hero-main { align-items: center; }
+}
+.gamif-panel {
+  padding: var(--space-md);
+  margin-top: var(--space-md);
+  display: grid;
+  gap: var(--space-sm);
+}
+
+/* Merge with main Phase 6-10 contracts: 44px+ hit targets, RGB-parsable theme
+   colours for light/dark/AMOLED checks, toast above the measured composer,
+   and the reduced-motion static highlight cue on newly added entries. */
+:root,
+[data-theme="light"] {
+  --control-h: 46px;
+  --control-sm: 44px;
+}
+.btn-sm {
+  min-height: 44px;
+}
+body {
+  background: var(--contract-paper);
+  color: var(--contract-ink);
+}
+[data-theme="dark"] body {
+  background: var(--contract-amoled);
+  color: var(--contract-ink-dark);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body {
+    background: var(--contract-amoled);
+    color: var(--contract-ink-dark);
+  }
+}
+.btn-segmented {
+  background: var(--contract-seg-bg);
+  color: var(--contract-ink);
+  border-color: var(--contract-seg-border);
+}
+.btn-segmented[aria-pressed="true"],
+.btn-segmented[aria-selected="true"] {
+  background: var(--contract-seg-on);
+  color: var(--contract-ink);
+  border-color: var(--contract-seg-on-border);
+  box-shadow: 0 3px 0 0 var(--contract-seg-on-border);
+}
+[data-theme="dark"] .btn-segmented {
+  background: var(--contract-seg-dark-bg);
+  color: var(--contract-ink-dark);
+  border-color: var(--contract-seg-dark-border);
+}
+[data-theme="dark"] .btn-segmented[aria-pressed="true"],
+[data-theme="dark"] .btn-segmented[aria-selected="true"] {
+  background: var(--contract-seg-on);
+  color: var(--contract-ink);
+  border-color: var(--contract-seg-on-border);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn-segmented {
+    background: var(--contract-seg-dark-bg);
+    color: var(--contract-ink-dark);
+    border-color: var(--contract-seg-dark-border);
+  }
+  :root:not([data-theme="light"]) .btn-segmented[aria-pressed="true"],
+  :root:not([data-theme="light"]) .btn-segmented[aria-selected="true"] {
+    background: var(--contract-seg-on);
+    color: var(--contract-ink);
+    border-color: var(--contract-seg-on-border);
+  }
+}
+.toast {
+  bottom: calc(var(--composer-height, 120px) + 12px);
+}
+.entry-new,
+[data-entry-new="true"] {
+  background: var(--contract-new-bg);
+  border-color: var(--contract-new-border);
+  box-shadow: 0 0 0 2px var(--contract-new-shadow), var(--shadow-card);
+}
+[data-theme="dark"] .entry-new,
+[data-theme="dark"] [data-entry-new="true"] {
+  background: var(--contract-new-dark-bg);
+  color: var(--contract-ink-dark);
+  border-color: var(--contract-new-dark-border);
+  box-shadow: 0 0 0 2px var(--contract-new-dark-shadow), var(--shadow-card);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .entry-new,
+  :root:not([data-theme="light"]) [data-entry-new="true"] {
+    background: var(--contract-new-dark-bg);
+    color: var(--contract-ink-dark);
+    border-color: var(--contract-new-dark-border);
+    box-shadow: 0 0 0 2px var(--contract-new-dark-shadow), var(--shadow-card);
+  }
+}
+
+/* Keep segmented pill fills instantaneous (no background-color transition)
+   so selected/unselected states remain crisp in every theme, and keep the
+   Force web search checkbox on one line in the composer. */
+.btn-segmented {
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+.meal-composer > label.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  justify-self: end;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+/* Selected segmented pills keep their filled state while hovered or focused. */
+.btn.btn-segmented {
+  background: var(--contract-seg-bg);
+  color: var(--contract-ink);
+  border-color: var(--contract-seg-border);
+}
+.btn.btn-segmented:hover:not(:disabled) {
+  background: var(--contract-seg-bg-hover);
+  border-color: var(--contract-seg-border);
+}
+.btn.btn-segmented[aria-pressed="true"],
+.btn.btn-segmented[aria-selected="true"],
+.btn.btn-segmented[aria-pressed="true"]:hover:not(:disabled),
+.btn.btn-segmented[aria-selected="true"]:hover:not(:disabled),
+.btn.btn-segmented[aria-pressed="true"]:active:not(:disabled),
+.btn.btn-segmented[aria-selected="true"]:active:not(:disabled) {
+  background: var(--contract-seg-on);
+  color: var(--contract-ink);
+  border-color: var(--contract-seg-on-border);
+  box-shadow: 0 3px 0 0 var(--contract-seg-on-border);
+}
+[data-theme="dark"] .btn.btn-segmented,
+[data-theme="dark"] .btn.btn-segmented:hover:not(:disabled) {
+  background: var(--contract-seg-dark-bg);
+  color: var(--contract-ink-dark);
+  border-color: var(--contract-seg-dark-border);
+}
+[data-theme="dark"] .btn.btn-segmented[aria-pressed="true"],
+[data-theme="dark"] .btn.btn-segmented[aria-selected="true"],
+[data-theme="dark"] .btn.btn-segmented[aria-pressed="true"]:hover:not(:disabled),
+[data-theme="dark"] .btn.btn-segmented[aria-selected="true"]:hover:not(:disabled) {
+  background: var(--contract-seg-on);
+  color: var(--contract-ink);
+  border-color: var(--contract-seg-on-border);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn.btn-segmented,
+  :root:not([data-theme="light"]) .btn.btn-segmented:hover:not(:disabled) {
+    background: var(--contract-seg-dark-bg);
+    color: var(--contract-ink-dark);
+    border-color: var(--contract-seg-dark-border);
+  }
+  :root:not([data-theme="light"]) .btn.btn-segmented[aria-pressed="true"],
+  :root:not([data-theme="light"]) .btn.btn-segmented[aria-selected="true"],
+  :root:not([data-theme="light"]) .btn.btn-segmented[aria-pressed="true"]:hover:not(:disabled),
+  :root:not([data-theme="light"]) .btn.btn-segmented[aria-selected="true"]:hover:not(:disabled) {
+    background: var(--contract-seg-on);
+    color: var(--contract-ink);
+    border-color: var(--contract-seg-on-border);
+  }
 }

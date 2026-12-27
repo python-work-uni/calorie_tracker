@@ -45,6 +45,36 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
     },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase6 npm run dev -- -p 3106",
+      url: "http://localhost:3106/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase7 npm run dev -- -p 3107",
+      url: "http://localhost:3107/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase8 npm run dev -- -p 3108",
+      url: "http://localhost:3108/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase9 npm run dev -- -p 3109",
+      url: "http://localhost:3109/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "NEXT_DIST_DIR=.next-e2e/phase10 npm run dev -- -p 3110",
+      url: "http://localhost:3110/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
   ],
   projects: [
     {
@@ -71,6 +101,31 @@ export default defineConfig({
       name: "phase5",
       testMatch: /phase5\.spec\.ts/,
       use: { baseURL: "http://localhost:3105" },
+    },
+    {
+      name: "phase6",
+      testMatch: /phase6\.spec\.ts/,
+      use: { baseURL: "http://localhost:3106" },
+    },
+    {
+      name: "phase7",
+      testMatch: /phase7\.spec\.ts/,
+      use: { baseURL: "http://localhost:3107" },
+    },
+    {
+      name: "phase8",
+      testMatch: /phase8\.spec\.ts/,
+      use: { baseURL: "http://localhost:3108" },
+    },
+    {
+      name: "phase9",
+      testMatch: /phase9\.spec\.ts/,
+      use: { baseURL: "http://localhost:3109" },
+    },
+    {
+      name: "phase10",
+      testMatch: /phase10\.spec\.ts/,
+      use: { baseURL: "http://localhost:3110" },
     },
   ],
 });
