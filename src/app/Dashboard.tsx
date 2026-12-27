@@ -251,6 +251,74 @@ function searchBadgeText(searchStatus: string): string {
   return searchStatus;
 }
 
+function IconChevronLeft() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
+function IconChevronRight() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  );
+}
+
+function IconCheck() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+function IconFlame() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+    </svg>
+  );
+}
+
+function IconPencil() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function IconCamera() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </svg>
+  );
+}
+
+function IconBarcode() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 6v12M8 6v12M12 6v12M16 6v12M20 6v12" />
+    </svg>
+  );
+}
+
+function IconMic() {
+  return (
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <path d="M12 19v3" />
+    </svg>
+  );
+}
+
 export default function Dashboard() {
   const [date, setDate] = useState<string>(() => todayKey());
   const [day, setDay] = useState<DayView | null>(null);
@@ -972,7 +1040,7 @@ export default function Dashboard() {
   }
 
   if (!day) {
-    return <main style={{ padding: 16 }}>{error ?? "Loading…"}</main>;
+    return <main className="app-shell"><p className="loading-note">{error ?? "Loading…"}</p></main>;
   }
 
   const target = day.target;
@@ -997,674 +1065,813 @@ export default function Dashboard() {
     }
   }
 
+  const ringPct = Math.max(0, Math.min(100, percent));
+  const gamification = day.gamification;
+  const xpPct = gamification.xpForNextLevel > 0
+    ? Math.max(0, Math.min(1, gamification.xpIntoLevel / gamification.xpForNextLevel))
+    : 0;
+  const weekdayLabels = gamification.weeklyDots.map((dot) =>
+    new Date(`${dot.date}T12:00:00`).toLocaleDateString("en-AU", { weekday: "narrow" }),
+  );
+  const statusText =
+    target.kind === "surplus" && overKcal > 0
+      ? `+${r0(overKcal)} over bulking target`
+      : target.kind === "limit" && overKcal > 0
+        ? `${r0(overKcal)} kcal over goal`
+        : day.entries.length === 0
+          ? "Nothing logged yet"
+          : target.kind === "surplus"
+            ? `${r0(Math.max(0, target.kcal - totals.kcal))} kcal to bulking target`
+            : `${r0(Math.max(0, target.kcal - totals.kcal))} kcal left`;
+
   return (
-    <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 200px" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1 style={{ fontSize: 20, margin: 0 }}>Calorie Tracker</h1>
-        <form action={logout}>
-          <button type="submit" style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--card)", color: "var(--fg)" }}>
-            Log out
-          </button>
-        </form>
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand">
+            <h1 className="brand-title">Calorie Tracker</h1>
+          </div>
+          <form action={logout}>
+            <button type="submit" className="btn btn-ghost btn-sm">Log out</button>
+          </form>
+        </div>
       </header>
 
-      {error ? (
-        <p role="alert" style={{ color: "#cf222e" }}>{error}</p>
-      ) : null}
-
-      {/* Date navigation (AC-24) */}
-      <nav style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 16 }} aria-label="Day navigation">
-        <button onClick={() => { const d = shiftLocalDate(date, -1); setDate(d); void load(d); }}>← Prev</button>
-        <strong suppressHydrationWarning>{date}</strong>
-        <button onClick={() => { const d = shiftLocalDate(date, 1); setDate(d); void load(d); }}>Next →</button>
-        <button onClick={() => { const t = todayKey(); setDate(t); void load(t); }}>Today</button>
-      </nav>
-
-      {/* Hero + macros (AC-6, AC-7) */}
-      <section className={`card ${heroClass}`} style={{ padding: 20, marginTop: 16, textAlign: "center" }}>
-        <div style={{ fontSize: 40, fontWeight: 700 }}>
-          {r0(totals.kcal)} <span className="muted" style={{ fontSize: 20 }}>/ {r0(target.kcal)} kcal</span>
-        </div>
-        {target.kind === "surplus" && overKcal > 0 ? (
-          <div>+{r0(overKcal)} over bulking target</div>
+      <div className="app-container">
+        {error ? (
+          <p role="alert" className="form-error">{error}</p>
         ) : null}
-        {target.kind === "limit" && overKcal > 0 ? (
-          <div>{r0(overKcal)} kcal over goal</div>
-        ) : null}
-        <div style={{ display: "grid", gap: 10, marginTop: 16, textAlign: "left" }}>
-          <MacroBar label="Protein" value={totals.proteinG} goal={target.proteinG} />
-          <MacroBar label="Carbs" value={totals.carbsG} goal={target.carbsG} />
-          <MacroBar label="Fat" value={totals.fatG} goal={target.fatG} />
-        </div>
-      </section>
 
-      {/* Lightweight gamification strip (P4-T4/P4-T7, AC-32, U2) */}
-      <section
-        className="card"
-        aria-label="Logging streak and goals"
-        style={{ padding: "12px 14px", marginTop: 16, display: "grid", gap: 8 }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <strong style={{ fontSize: 14 }}>
-            Streak: {day.gamification.currentStreak} {day.gamification.currentStreak === 1 ? "day" : "days"}
-          </strong>
-          <div
-            aria-label="Weekly target-hit calendar"
-            style={{ display: "flex", gap: 6, alignItems: "center" }}
+        {/* Date navigation (AC-24) */}
+        <nav className="datenav" aria-label="Day navigation">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => { const d = shiftLocalDate(date, -1); setDate(d); void load(d); }}
           >
-            {day.gamification.weeklyDots.map((dot) => (
-              <span
-                key={dot.date}
-                aria-label={`${dot.date} ${dot.status}`}
-                title={`${dot.date}: ${dot.status} (${r0(dot.totalKcal)} / ${r0(dot.targetKcal)} kcal)`}
-                style={{
-                  display: "inline-block",
-                  width: 14,
-                  height: 14,
-                  borderRadius: 999,
-                  border: "1px solid var(--border)",
-                  background:
-                    dot.status === "hit"
-                      ? "#2da44e"
-                      : dot.status === "miss"
-                        ? "#cf222e"
-                        : "transparent",
-                }}
-              />
-            ))}
-          </div>
-        </div>
-        <div
-          aria-label="Milestone badges"
-          style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}
-        >
-          {day.gamification.badges.map((badge) => (
-            <span
-              key={badge.id}
-              className="muted"
-              style={{
-                padding: "2px 8px",
-                borderRadius: 999,
-                border: "1px solid var(--border)",
-                opacity: badge.earned ? 1 : 0.55,
-                fontWeight: badge.earned ? 700 : 400,
-              }}
-            >
-              {badge.label}
-              {badge.earned ? " ✓" : ` (${badge.progress}/${badge.threshold})`}
-            </span>
-          ))}
-        </div>
-      </section>
+            <IconChevronLeft />
+            Prev
+          </button>
+          <strong className="datenav-date" suppressHydrationWarning>{date}</strong>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => { const d = shiftLocalDate(date, 1); setDate(d); void load(d); }}
+          >
+            Next
+            <IconChevronRight />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => { const t = todayKey(); setDate(t); void load(t); }}
+          >
+            Today
+          </button>
+        </nav>
 
-      {/* Collapsible Favorites & Recent panel (P4-T6, AC-11/AC-17/AC-19/AC-22) */}
-      <div style={{ marginTop: 16 }}>
-        <button
-          type="button"
-          onClick={() => void toggleFavorites()}
-          aria-expanded={favoritesOpen}
-          style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--card)", color: "var(--fg)" }}
-        >
-          Favorites &amp; Recent
-        </button>
-      </div>
-      {favoritesOpen ? (
-        <FavoritesPanel
-          data={favoritesData}
-          error={favoritesError}
-          date={date}
-          onChanged={refresh}
-        />
-      ) : null}
+        <div className="overview-grid">
+          {/* Hero + macros (AC-6, AC-7): the daily plate ring on the pear field */}
+          <section className={`hero-panel ${heroClass}`} aria-label="Calorie summary">
+            <div className="hero-main">
+              <div
+                className="calorie-ring"
+                style={{ "--pct": ringPct } as React.CSSProperties}
+                aria-hidden="true"
+              >
+                <div className="calorie-ring-core">
+                  <span className="hero-kcal">{r0(totals.kcal)}</span>
+                  <span className="hero-target">/ {r0(target.kcal)} kcal</span>
+                </div>
+              </div>
+              <div className="hero-side">
+                <span className="status-chip">{statusText}</span>
+                <div className="macros">
+                  <MacroBar label="Protein" value={totals.proteinG} goal={target.proteinG} />
+                  <MacroBar label="Carbs" value={totals.carbsG} goal={target.carbsG} />
+                  <MacroBar label="Fat" value={totals.fatG} goal={target.fatG} />
+                </div>
+              </div>
+            </div>
+          </section>
 
-      {/* AI failure banner (AC-34): input/toggle preserved, Retry/manual options */}
-      {estimateError ? (
-        <section className="card" style={{ padding: 16, marginTop: 16 }}>
-          <p role="alert" style={{ color: "#cf222e", marginTop: 0 }}>{estimateError.message}</p>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => void callEstimate()}>Retry</button>
-            <button type="button" onClick={enterManually}>Enter manually</button>
-          </div>
-        </section>
-      ) : null}
-
-      {/* Photo capture panel (P3-T6, AC-8/AC-11/AC-14/AC-22/AC-23/AC-34) */}
-      {photoOpen ? (
-        <section className="card" style={{ padding: 16, marginTop: 16 }}>
-          <h2 style={{ marginTop: 0, fontSize: 17 }}>Photo capture</h2>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              aria-pressed={photoMode === "label"}
-              onClick={() => setPhotoMode("label")}
-              style={{ fontWeight: photoMode === "label" ? 700 : undefined }}
-            >
-              Nutrition label
-            </button>
-            <button
-              type="button"
-              aria-pressed={photoMode === "meal"}
-              onClick={() => setPhotoMode("meal")}
-              style={{ fontWeight: photoMode === "meal" ? 700 : undefined }}
-            >
-              Meal photo(s)
-            </button>
-            <button type="button" onClick={() => setPhotoOpen(false)}>
-              Close photo panel
-            </button>
-          </div>
-          <label style={{ display: "grid", gap: 4, fontSize: 13, marginTop: 10 }}>
-            Add photos
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              multiple
-              onChange={(e) => onPhotoFilesChange(e.target.files)}
-            />
-          </label>
-          {photoPrepared ? (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-              {photoPrepared.map((p, i) => (
-                <span key={i} style={{ display: "grid", gap: 4 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={p.previewUrl}
-                    alt={`Selected photo ${i + 1}`}
-                    style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 8 }}
+          {/* Lightweight gamification board (P4-T4/P4-T7, AC-32, U2, RYA-77) */}
+          <section className="panel gamif-panel" aria-label="Logging streak and goals">
+            <div className="gamif-head">
+              <div className="streak-block">
+                <span className="streak-glyph" aria-hidden="true"><IconFlame /></span>
+                <div>
+                  <strong className="streak-count">
+                    Streak: {gamification.currentStreak} {gamification.currentStreak === 1 ? "day" : "days"}
+                  </strong>
+                  <span className="gamif-sub">
+                    Best run: {gamification.longestStreak} {gamification.longestStreak === 1 ? "day" : "days"}
+                  </span>
+                </div>
+              </div>
+              <div className="level-chip" aria-label={`Level ${gamification.level}`}>
+                <span className="level-name">Level {gamification.level}</span>
+                <span className="level-xp">
+                  {gamification.xpIntoLevel} / {gamification.xpForNextLevel} XP
+                </span>
+              </div>
+            </div>
+            <div className="xp-track" aria-hidden="true">
+              <div className="xp-fill" style={{ transform: `scaleX(${xpPct})` }} />
+            </div>
+            <div className="week-block">
+              <div aria-label="Weekly target-hit calendar" className="week-dots">
+                {gamification.weeklyDots.map((dot) => (
+                  <span
+                    key={dot.date}
+                    aria-label={`${dot.date} ${dot.status}`}
+                    title={`${dot.date}: ${dot.status} (${r0(dot.totalKcal)} / ${r0(dot.targetKcal)} kcal)`}
+                    className={`dot ${
+                      dot.status === "hit" ? "dot-hit" : dot.status === "miss" ? "dot-miss" : "dot-empty"
+                    }`}
                   />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      URL.revokeObjectURL(p.previewUrl);
-                      setPhotoPrepared((prev) => {
-                        const next = (prev ?? []).filter((_, idx) => idx !== i);
-                        return next.length > 0 ? next : null;
-                      });
-                      setPhotoFiles((prev) => prev.filter((_, idx) => idx !== i));
-                    }}
-                  >
-                    Remove photo {i + 1}
-                  </button>
+                ))}
+              </div>
+              <div className="week-days" aria-hidden="true">
+                {weekdayLabels.map((label, i) => (
+                  <span key={i}>{label}</span>
+                ))}
+              </div>
+            </div>
+            <div aria-label="Milestone badges" className="badges">
+              {gamification.badges.map((badge) => (
+                <span
+                  key={badge.id}
+                  className={`badge ${badge.earned ? "badge-earned" : "badge-locked"}`}
+                >
+                  {badge.earned ? <IconCheck /> : null}
+                  <span>
+                    {badge.label}
+                    {badge.earned ? " earned" : ` (${badge.progress}/${badge.threshold})`}
+                  </span>
                 </span>
               ))}
             </div>
-          ) : photoFiles.length > 0 ? (
-            <p className="muted" style={{ fontSize: 13, margin: "8px 0 0" }}>
-              {photoFiles.map((f) => f.name).join(", ")}
-            </p>
-          ) : null}
-          <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
-            {photoMode === "label" ? (
-              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-                Grams eaten
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={photoGrams}
-                  onChange={(e) => setPhotoGrams(e.target.value)}
-                />
-              </label>
-            ) : (
-              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-                Photo note (optional)
-                <textarea
-                  rows={2}
-                  value={photoNote}
-                  onChange={(e) => setPhotoNote(e.target.value)}
-                />
-              </label>
-            )}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                onClick={() => void analyzePhoto()}
-                disabled={photoBusy}
-                style={{ padding: "10px 16px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
-              >
-                Analyze photo
-              </button>
+            <div className="quests">
+              <h2 className="quests-title">Today&apos;s goals</h2>
+              <ul className="quest-list">
+                {gamification.todayQuests.map((quest) => (
+                  <li key={quest.id} className={`quest ${quest.done ? "quest-done" : ""}`}>
+                    <span className="quest-mark" aria-hidden="true">
+                      {quest.done ? <IconCheck /> : null}
+                    </span>
+                    <span className="quest-label">{quest.label}</span>
+                    <span className="quest-state">{quest.done ? "Done" : "To do"}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="gamif-note">
+                10 XP a day logged, 25 XP a badge. A fresh level every 100 XP.
+              </p>
             </div>
-            {photoError ? (
-              <div role="alert" style={{ display: "grid", gap: 8 }}>
-                <p style={{ color: "#cf222e", margin: 0 }}>{photoError.message}</p>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" onClick={() => void analyzePhoto()}>
+          </section>
+        </div>
+
+        {/* Collapsible Favorites & Recent panel (P4-T6, AC-11/AC-17/AC-19/AC-22) */}
+        <div className="toolbar-row">
+          <button
+            type="button"
+            onClick={() => void toggleFavorites()}
+            aria-expanded={favoritesOpen}
+            className="btn btn-secondary"
+          >
+            Favorites &amp; Recent
+          </button>
+        </div>
+        {favoritesOpen ? (
+          <FavoritesPanel
+            data={favoritesData}
+            error={favoritesError}
+            date={date}
+            onChanged={refresh}
+          />
+        ) : null}
+
+        <div className="capture-stack">
+          {/* AI failure banner (AC-34): input/toggle preserved, Retry/manual options */}
+          {estimateError ? (
+            <section className="panel">
+              <div role="alert" className="error-box">
+                <p className="form-error">{estimateError.message}</p>
+                <div className="row">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void callEstimate()}>
                     Retry
                   </button>
-                  <button type="button" onClick={() => enterManuallyFrom(photoError.partialManual)}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={enterManually}>
                     Enter manually
                   </button>
                 </div>
               </div>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
+            </section>
+          ) : null}
 
-      {/* Barcode scanner panel (P3-T7, AC-8/AC-12/AC-14/AC-22/AC-33/AC-34) */}
-      {barcodeOpen ? (
-        <section className="card" style={{ padding: 16, marginTop: 16 }}>
-          <h2 style={{ marginTop: 0, fontSize: 17 }}>Barcode scanner</h2>
-          <div style={{ display: "grid", gap: 8 }}>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {barcodeCameraActive ? (
-                <button type="button" onClick={stopBarcodeCamera}>
-                  Stop camera
+          {/* Photo capture panel (P3-T6, AC-8/AC-11/AC-14/AC-22/AC-23/AC-34) */}
+          {photoOpen ? (
+            <section className="panel" aria-labelledby="photo-capture-title">
+              <div className="panel-head">
+                <h2 id="photo-capture-title" className="panel-title">Photo capture</h2>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPhotoOpen(false)}>
+                  Close photo panel
                 </button>
-              ) : (
-                <button type="button" onClick={() => void startBarcodeCamera()}>
-                  Start camera scan
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-sm toggle-btn"
+                  aria-pressed={photoMode === "label"}
+                  onClick={() => setPhotoMode("label")}
+                >
+                  Nutrition label
                 </button>
-              )}
-            </div>
-            {barcodeCameraActive ? (
-              <video
-                ref={barcodeVideoRef}
-                autoPlay
-                muted
-                playsInline
-                aria-label="Barcode camera preview"
-                style={{ width: "100%", maxHeight: 240, borderRadius: 8, background: "#000", objectFit: "cover" }}
-              />
-            ) : null}
-            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-              Barcode number
-              <input
-                inputMode="numeric"
-                value={barcodeInput}
-                onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="e.g. 9300652011005"
-              />
-            </label>
-            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-              Upload barcode image
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => void onBarcodeImageSelected(e.target.files?.[0] ?? null)}
-              />
-            </label>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                onClick={() => void runBarcodeLookup()}
-                disabled={barcodeBusy}
-                style={{ padding: "10px 16px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
-              >
-                Look up barcode
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  stopBarcodeCamera();
-                  setBarcodeOpen(false);
-                }}
-              >
-                Close barcode panel
-              </button>
-            </div>
-            {barcodeError ? (
-              <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{barcodeError}</p>
-            ) : null}
-            {barcodeResult?.suggestLabelPhoto ? (
-              <div style={{ display: "grid", gap: 8 }}>
-                <p role="alert" style={{ margin: 0 }}>
-                  {barcodeResult.message ?? "Barcode not found. Photograph the nutrition label instead."}
+                <button
+                  type="button"
+                  className="btn btn-sm toggle-btn"
+                  aria-pressed={photoMode === "meal"}
+                  onClick={() => setPhotoMode("meal")}
+                >
+                  Meal photo(s)
+                </button>
+              </div>
+              <label className="field">
+                Add photos
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={(e) => onPhotoFilesChange(e.target.files)}
+                />
+              </label>
+              {photoPrepared ? (
+                <div className="photo-strip">
+                  {photoPrepared.map((p, i) => (
+                    <span key={i} className="thumb">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={p.previewUrl}
+                        alt={`Selected photo ${i + 1}`}
+                        width={72}
+                        height={72}
+                        className="thumb-img"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => {
+                          URL.revokeObjectURL(p.previewUrl);
+                          setPhotoPrepared((prev) => {
+                            const next = (prev ?? []).filter((_, idx) => idx !== i);
+                            return next.length > 0 ? next : null;
+                          });
+                          setPhotoFiles((prev) => prev.filter((_, idx) => idx !== i));
+                        }}
+                      >
+                        Remove photo {i + 1}
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : photoFiles.length > 0 ? (
+                <p className="hint">
+                  {photoFiles.map((f) => f.name).join(", ")}
                 </p>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              ) : null}
+              <div className="stack-sm">
+                {photoMode === "label" ? (
+                  <label className="field">
+                    Grams eaten
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={photoGrams}
+                      onChange={(e) => setPhotoGrams(e.target.value)}
+                    />
+                  </label>
+                ) : (
+                  <label className="field">
+                    Photo note (optional)
+                    <textarea
+                      rows={2}
+                      value={photoNote}
+                      onChange={(e) => setPhotoNote(e.target.value)}
+                    />
+                  </label>
+                )}
+                <div className="row">
                   <button
                     type="button"
-                    onClick={() => {
-                      stopBarcodeCamera();
-                      setPhotoMode("label");
-                      setPhotoError(null);
-                      setPhotoOpen(true);
-                      setBarcodeOpen(false);
-                    }}
+                    className="btn btn-primary"
+                    onClick={() => void analyzePhoto()}
+                    disabled={photoBusy}
                   >
-                    Photograph nutrition label
-                  </button>
-                  <button type="button" onClick={() => enterManuallyFrom(null)}>
-                    Enter manually
+                    Analyze photo
                   </button>
                 </div>
-              </div>
-            ) : null}
-            {barcodeResult?.found && barcodeResult.product ? (
-              <div style={{ display: "grid", gap: 8, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-                <p style={{ margin: 0 }}>
-                  <strong>{barcodeResult.product.name}</strong>
-                  {barcodeResult.product.brand ? ` · ${barcodeResult.product.brand}` : ""}
-                </p>
-                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                  Source:{" "}
-                  {barcodeResult.source === "open_food_facts"
-                    ? "Open Food Facts"
-                    : barcodeResult.source === "tavily"
-                      ? "Tavily web search"
-                      : barcodeResult.source}
-                </p>
-                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                  Per 100g: {r1(barcodeResult.product.kcalPer100g)} kcal · P{" "}
-                  {r1(barcodeResult.product.proteinPer100g)}g · C{" "}
-                  {r1(barcodeResult.product.carbsPer100g)}g · F{" "}
-                  {r1(barcodeResult.product.fatPer100g)}g
-                </p>
-                {barcodeResult.product.assumptionNote ? (
-                  <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-                    {barcodeResult.product.assumptionNote}
-                  </p>
+                {photoError ? (
+                  <div role="alert" className="error-box">
+                    <p className="form-error">{photoError.message}</p>
+                    <div className="row">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void analyzePhoto()}>
+                        Retry
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => enterManuallyFrom(photoError.partialManual)}
+                      >
+                        Enter manually
+                      </button>
+                    </div>
+                  </div>
                 ) : null}
-                <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-                  Grams eaten
+              </div>
+            </section>
+          ) : null}
+
+          {/* Barcode scanner panel (P3-T7, AC-8/AC-12/AC-14/AC-22/AC-33/AC-34) */}
+          {barcodeOpen ? (
+            <section className="panel" aria-labelledby="barcode-scanner-title">
+              <div className="panel-head">
+                <h2 id="barcode-scanner-title" className="panel-title">Barcode scanner</h2>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    stopBarcodeCamera();
+                    setBarcodeOpen(false);
+                  }}
+                >
+                  Close barcode panel
+                </button>
+              </div>
+              <div className="stack-sm">
+                <div className="row">
+                  {barcodeCameraActive ? (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={stopBarcodeCamera}>
+                      Stop camera
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => void startBarcodeCamera()}>
+                      Start camera scan
+                    </button>
+                  )}
+                </div>
+                {barcodeCameraActive ? (
+                  <video
+                    ref={barcodeVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    poster="/icon-192.png"
+                    aria-label="Barcode camera preview"
+                    className="video-preview"
+                  />
+                ) : null}
+                <label className="field">
+                  Barcode number
                   <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={barcodeGrams}
-                    onChange={(e) => setBarcodeGrams(e.target.value)}
+                    inputMode="numeric"
+                    value={barcodeInput}
+                    onChange={(e) => setBarcodeInput(e.target.value)}
+                    placeholder="e.g. 9300652011005"
                   />
                 </label>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" onClick={continueBarcodeToPreview}>
-                    Continue to Preview
-                  </button>
+                <label className="field">
+                  Upload barcode image
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => void onBarcodeImageSelected(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                <div className="row">
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (!barcodeResult.product) return;
-                      try {
-                        await savePantryItemAction({
-                          name: barcodeResult.product.name,
-                          brand: barcodeResult.product.brand ?? null,
-                          barcode: barcodeResult.product.barcode ?? barcodeResult.barcode,
-                          kcalPer100g: barcodeResult.product.kcalPer100g,
-                          proteinPer100g: barcodeResult.product.proteinPer100g,
-                          carbsPer100g: barcodeResult.product.carbsPer100g,
-                          fatPer100g: barcodeResult.product.fatPer100g,
-                          defaultServingGrams: barcodeResult.product.defaultServingGrams,
-                          assumptionNote: barcodeResult.product.assumptionNote ?? null,
-                        });
-                        setBarcodePantryMsg("Saved to Favorites/Pantry.");
-                        if (favoritesOpen || favoritesData !== null) {
-                          void loadFavorites();
-                        }
-                      } catch {
-                        setBarcodePantryMsg("Could not save to Favorites/Pantry.");
-                      }
-                    }}
+                    className="btn btn-primary"
+                    onClick={() => void runBarcodeLookup()}
+                    disabled={barcodeBusy}
                   >
-                    Save to Favorites/Pantry
+                    Look up barcode
                   </button>
                 </div>
-                {barcodePantryMsg ? <p role="status" style={{ margin: 0 }}>{barcodePantryMsg}</p> : null}
+                {barcodeError ? (
+                  <p role="alert" className="form-error">{barcodeError}</p>
+                ) : null}
+                {barcodeResult?.suggestLabelPhoto ? (
+                  <div className="stack-sm">
+                    <p role="alert" className="warn-box">
+                      {barcodeResult.message ?? "Barcode not found. Photograph the nutrition label instead."}
+                    </p>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          stopBarcodeCamera();
+                          setPhotoMode("label");
+                          setPhotoError(null);
+                          setPhotoOpen(true);
+                          setBarcodeOpen(false);
+                        }}
+                      >
+                        Photograph nutrition label
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => enterManuallyFrom(null)}>
+                        Enter manually
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                {barcodeResult?.found && barcodeResult.product ? (
+                  <div className="result-box">
+                    <p className="item-title">
+                      <span>{barcodeResult.product.name}</span>
+                      {barcodeResult.product.brand ? (
+                        <span className="muted"> ({barcodeResult.product.brand})</span>
+                      ) : null}
+                    </p>
+                    <p className="hint">
+                      Source:{" "}
+                      {barcodeResult.source === "open_food_facts"
+                        ? "Open Food Facts"
+                        : barcodeResult.source === "tavily"
+                          ? "Tavily web search"
+                          : barcodeResult.source}
+                    </p>
+                    <p className="chip-line">
+                      <span>Per 100g</span>
+                      <span>{r1(barcodeResult.product.kcalPer100g)} kcal</span>
+                      <span>P {r1(barcodeResult.product.proteinPer100g)}g</span>
+                      <span>C {r1(barcodeResult.product.carbsPer100g)}g</span>
+                      <span>F {r1(barcodeResult.product.fatPer100g)}g</span>
+                    </p>
+                    {barcodeResult.product.assumptionNote ? (
+                      <p className="hint">{barcodeResult.product.assumptionNote}</p>
+                    ) : null}
+                    <label className="field">
+                      Grams eaten
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={barcodeGrams}
+                        onChange={(e) => setBarcodeGrams(e.target.value)}
+                      />
+                    </label>
+                    <div className="row">
+                      <button type="button" className="btn btn-secondary" onClick={continueBarcodeToPreview}>
+                        Continue to Preview
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={async () => {
+                          if (!barcodeResult.product) return;
+                          try {
+                            await savePantryItemAction({
+                              name: barcodeResult.product.name,
+                              brand: barcodeResult.product.brand ?? null,
+                              barcode: barcodeResult.product.barcode ?? barcodeResult.barcode,
+                              kcalPer100g: barcodeResult.product.kcalPer100g,
+                              proteinPer100g: barcodeResult.product.proteinPer100g,
+                              carbsPer100g: barcodeResult.product.carbsPer100g,
+                              fatPer100g: barcodeResult.product.fatPer100g,
+                              defaultServingGrams: barcodeResult.product.defaultServingGrams,
+                              assumptionNote: barcodeResult.product.assumptionNote ?? null,
+                            });
+                            setBarcodePantryMsg("Saved to Favorites/Pantry.");
+                            if (favoritesOpen || favoritesData !== null) {
+                              void loadFavorites();
+                            }
+                          } catch {
+                            setBarcodePantryMsg("Could not save to Favorites/Pantry.");
+                          }
+                        }}
+                      >
+                        Save to Favorites/Pantry
+                      </button>
+                    </div>
+                    {barcodePantryMsg ? <p role="status" className="form-ok">{barcodePantryMsg}</p> : null}
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
+            </section>
+          ) : null}
 
-      {/* Voice recording panel (P3-T8, AC-8/AC-13/AC-34) */}
-      {voiceRecording || voiceBusy || voiceError || voiceAudio ? (
-        <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Voice recording">
-          <h2 style={{ marginTop: 0, fontSize: 17 }}>Voice recording</h2>
-          {voiceRecording ? (
-            <div style={{ display: "grid", gap: 8 }}>
-              <p className="muted" style={{ margin: 0, fontSize: 13 }} role="status">
-                Recording… {voiceElapsed}s / 60s
-              </p>
-              <button type="button" onClick={stopVoiceRecording}>
-                Stop recording
-              </button>
-            </div>
-          ) : null}
-          {voiceBusy ? (
-            <p className="muted" style={{ margin: 0, fontSize: 13 }} role="status">
-              Transcribing recording…
-            </p>
-          ) : null}
-          {voiceError ? (
-            <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-              <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{voiceError}</p>
-              {voiceAudio && !voiceBusy ? (
-                <button type="button" onClick={() => void submitVoiceAudio(voiceAudio)}>
-                  Retry transcription
-                </button>
+          {/* Voice recording panel (P3-T8, AC-8/AC-13/AC-34) */}
+          {voiceRecording || voiceBusy || voiceError || voiceAudio ? (
+            <section className="panel" aria-label="Voice recording">
+              <h2 className="panel-title">Voice recording</h2>
+              {voiceRecording ? (
+                <div className="stack-sm">
+                  <p className="hint" role="status">
+                    Recording… {voiceElapsed}s / 60s
+                  </p>
+                  <div className="row">
+                    <button type="button" className="btn btn-secondary" onClick={stopVoiceRecording}>
+                      Stop recording
+                    </button>
+                  </div>
+                </div>
               ) : null}
-            </div>
+              {voiceBusy ? (
+                <p className="hint" role="status">
+                  Transcribing recording…
+                </p>
+              ) : null}
+              {voiceError ? (
+                <div className="error-box">
+                  <p role="alert" className="form-error">{voiceError}</p>
+                  {voiceAudio && !voiceBusy ? (
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => void submitVoiceAudio(voiceAudio)}
+                      >
+                        Retry transcription
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
           ) : null}
-        </section>
-      ) : null}
 
-      {/* Preview & Confirm (AC-14): nothing is saved until Confirm */}
-      {preview ? (
-        <PreviewConfirmPanel
-          preview={preview}
-          onChangeItem={updatePreviewItem}
-          onRemoveItem={removePreviewItem}
-          onCancel={() => { setPreview(null); setCorrectingEntry(null); }}
-          onConfirm={() => void confirmPreview()}
-          onSavePantry={async (candidate) => {
-            const per100 = (value: number | null, field: string): number => {
-              if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-                throw new Error(`Fill in a valid ${field} per 100g value before saving to Favorites/Pantry.`);
-              }
-              return value;
-            };
-            await savePantryItemAction({
-              name: candidate.name,
-              brand: candidate.brand ?? null,
-              barcode: candidate.barcode ?? null,
-              kcalPer100g: per100(candidate.kcalPer100g, "calories"),
-              proteinPer100g: per100(candidate.proteinPer100g, "protein"),
-              carbsPer100g: per100(candidate.carbsPer100g, "carbs"),
-              fatPer100g: per100(candidate.fatPer100g, "fat"),
-              defaultServingGrams: candidate.defaultServingGrams,
-              assumptionNote: candidate.assumptionNote ?? null,
-            });
-            if (favoritesOpen || favoritesData !== null) {
-              void loadFavorites();
-            }
-          }}
-          onRetake={() => {
-            setPreview(null);
-            setPhotoOpen(true);
-            setBarcodeOpen(false);
-          }}
-        />
-      ) : null}
+          {/* Preview & Confirm (AC-14): nothing is saved until Confirm */}
+          {preview ? (
+            <PreviewConfirmPanel
+              preview={preview}
+              onChangeItem={updatePreviewItem}
+              onRemoveItem={removePreviewItem}
+              onCancel={() => { setPreview(null); setCorrectingEntry(null); }}
+              onConfirm={() => void confirmPreview()}
+              onSavePantry={async (candidate) => {
+                const per100 = (value: number | null, field: string): number => {
+                  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+                    throw new Error(`Fill in a valid ${field} per 100g value before saving to Favorites/Pantry.`);
+                  }
+                  return value;
+                };
+                await savePantryItemAction({
+                  name: candidate.name,
+                  brand: candidate.brand ?? null,
+                  barcode: candidate.barcode ?? null,
+                  kcalPer100g: per100(candidate.kcalPer100g, "calories"),
+                  proteinPer100g: per100(candidate.proteinPer100g, "protein"),
+                  carbsPer100g: per100(candidate.carbsPer100g, "carbs"),
+                  fatPer100g: per100(candidate.fatPer100g, "fat"),
+                  defaultServingGrams: candidate.defaultServingGrams,
+                  assumptionNote: candidate.assumptionNote ?? null,
+                });
+                if (favoritesOpen || favoritesData !== null) {
+                  void loadFavorites();
+                }
+              }}
+              onRetake={() => {
+                setPreview(null);
+                setPhotoOpen(true);
+                setBarcodeOpen(false);
+              }}
+            />
+          ) : null}
 
-      {/* Day list (AC-17) */}
-      <section style={{ marginTop: 16, display: "grid", gap: 10 }} aria-label="Entries for the day">
-        {rows.length === 0 ? (
-          <p className="muted">No entries for this day yet. Use Manual entry below.</p>
-        ) : null}
-        {rows.map((row) =>
-          row.type === "single" ? (
-            <EntryRow
-              key={row.entry.id}
-              entry={row.entry}
+          {/* Natural-language correction prompt (AC-20, P2-T7) */}
+          {correctingEntry ? (
+            <section className="panel" aria-label="Correct entry with AI">
+              <h2 className="panel-title">Correct with AI</h2>
+              <p className="panel-sub">
+                Correcting: {correctingEntry.name} ({r0(correctingEntry.kcal)} kcal)
+              </p>
+              <div className="stack-sm">
+                <label className="field">
+                  Correction instruction
+                  <textarea
+                    rows={2}
+                    value={correctionText}
+                    onChange={(e) => setCorrectionText(e.target.value)}
+                  />
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={correctionForce}
+                    onChange={(e) => setCorrectionForce(e.target.checked)}
+                  />
+                  Force web search
+                </label>
+                {correctionError ? (
+                  <div className="error-box">
+                    <p role="alert" className="form-error">{correctionError.message}</p>
+                    <p className="hint">
+                      Your correction text is kept above. Retry, or use Edit on the entry to change it manually.
+                    </p>
+                  </div>
+                ) : null}
+                <div className="row">
+                  <button type="button" className="btn btn-primary" onClick={() => void callCorrect()}>
+                    Correct
+                  </button>
+                  {correctionError ? (
+                    <button type="button" className="btn btn-secondary" onClick={() => void callCorrect()}>
+                      Retry
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => { setCorrectingEntry(null); setCorrectionError(null); }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : null}
+        </div>
+
+        <div className="workbench">
+          <div className="col-main">
+            {/* Day list (AC-17) */}
+            <section className="day-section" aria-label="Entries for the day">
+              <div className="section-head">
+                <h2 className="section-title">Entries for the day</h2>
+              </div>
+              {rows.length === 0 ? (
+                <p className="empty-state">No entries for this day yet. Use Manual entry below.</p>
+              ) : null}
+              {rows.map((row) =>
+                row.type === "single" ? (
+                  <EntryRow
+                    key={row.entry.id}
+                    entry={row.entry}
+                    onChanged={refresh}
+                    onDelete={() => void onDelete(row.entry.id)}
+                    onCorrect={() => startCorrection(row.entry)}
+                    onSaveFavorite={async () => {
+                      await saveEntryToFavorites(row.entry.id);
+                      await refresh();
+                    }}
+                  />
+                ) : (
+                  <div key={row.groupId} className="card group-card">
+                    <div className="group-head">
+                      <div className="group-summary">
+                        <span>
+                          {new Date(row.entries[0].createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                        <span>
+                          {r0(row.entries.reduce((s, e) => s + e.kcal, 0))} kcal · P{" "}
+                          {r1(row.entries.reduce((s, e) => s + e.proteinG, 0))}g
+                        </span>
+                        <span>C {r1(row.entries.reduce((s, e) => s + e.carbsG, 0))}g</span>
+                        <span>F {r1(row.entries.reduce((s, e) => s + e.fatG, 0))}g</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          await saveGroupToFavorites(row.groupId);
+                          await refresh();
+                        }}
+                      >
+                        Save to Favorites
+                      </button>
+                    </div>
+                    {row.entries.map((e) => (
+                      <EntryRow
+                        key={e.id}
+                        entry={e}
+                        onChanged={refresh}
+                        onDelete={() => void onDelete(e.id)}
+                        onCorrect={() => startCorrection(e)}
+                        nested
+                      />
+                    ))}
+                  </div>
+                ),
+              )}
+            </section>
+
+            <HistoryTrendsSection
+              trends={trends}
+              error={trendsError}
               onChanged={refresh}
-              onDelete={() => void onDelete(row.entry.id)}
-              onCorrect={() => startCorrection(row.entry)}
-              onSaveFavorite={async () => {
-                await saveEntryToFavorites(row.entry.id);
+            />
+          </div>
+
+          <div className="col-side">
+            <ManualEntryForm
+              key={manualPrefill ? manualPrefill.nonce : "manual-base"}
+              date={date}
+              onSaved={refresh}
+              prefill={manualPrefill}
+            />
+            <TdeeCalculator
+              onSetGoal={async (goal, meta) => {
+                await applyGoal(date, goal, meta);
+                await refresh();
+              }}
+              onOverride={async (g) => {
+                await overrideGoal(g, date);
                 await refresh();
               }}
             />
-          ) : (
-            <div key={row.groupId} className="card" style={{ padding: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <div className="muted" style={{ fontSize: 13 }}>
-                  {new Date(row.entries[0].createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  {" · "}
-                  {r0(row.entries.reduce((s, e) => s + e.kcal, 0))} kcal · P{" "}
-                  {r1(row.entries.reduce((s, e) => s + e.proteinG, 0))}g · C{" "}
-                  {r1(row.entries.reduce((s, e) => s + e.carbsG, 0))}g · F{" "}
-                  {r1(row.entries.reduce((s, e) => s + e.fatG, 0))}g
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await saveGroupToFavorites(row.groupId);
-                    await refresh();
-                  }}
-                >
-                  Save to Favorites
-                </button>
-              </div>
-              {row.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} onChanged={refresh} onDelete={() => void onDelete(e.id)} onCorrect={() => startCorrection(e)} nested />
-              ))}
-            </div>
-          )
-        )}
-      </section>
+            <SettingsPanel day={day} onSaved={refresh} />
+          </div>
+        </div>
+      </div>
 
       {undoId ? (
-        <div role="status" className="card" style={{ position: "fixed", left: 16, right: 16, bottom: 96, padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 20 }}>
+        <div role="status" className="toast">
           <span>Entry deleted.</span>
-          <button onClick={() => void onUndo(undoId)}>Undo</button>
+          <button type="button" className="btn btn-sm" onClick={() => void onUndo(undoId)}>
+            Undo
+          </button>
         </div>
       ) : null}
-
-      {/* Natural-language correction prompt (AC-20, P2-T7) */}
-      {correctingEntry ? (
-        <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Correct entry with AI">
-          <h2 style={{ marginTop: 0, fontSize: 17 }}>Correct with AI</h2>
-          <p className="muted" style={{ fontSize: 13 }}>
-            Correcting: {correctingEntry.name} ({r0(correctingEntry.kcal)} kcal)
-          </p>
-          <div style={{ display: "grid", gap: 8 }}>
-            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-              Correction instruction
-              <textarea
-                rows={2}
-                value={correctionText}
-                onChange={(e) => setCorrectionText(e.target.value)}
-              />
-            </label>
-            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 14 }}>
-              <input
-                type="checkbox"
-                checked={correctionForce}
-                onChange={(e) => setCorrectionForce(e.target.checked)}
-              />{" "}
-              Force web search
-            </label>
-            {correctionError ? (
-              <>
-                <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{correctionError.message}</p>
-                <p className="muted" style={{ fontSize: 13, margin: 0 }}>
-                  Your correction text is kept above. Retry, or use Edit on the entry to change it manually.
-                </p>
-              </>
-            ) : null}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" onClick={() => void callCorrect()}>Correct</button>
-              {correctionError ? (
-                <button type="button" onClick={() => void callCorrect()}>Retry</button>
-              ) : null}
-              <button type="button" onClick={() => { setCorrectingEntry(null); setCorrectionError(null); }}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      <HistoryTrendsSection
-        trends={trends}
-        error={trendsError}
-        onChanged={refresh}
-      />
-
-      <ManualEntryForm
-        key={manualPrefill ? manualPrefill.nonce : "manual-base"}
-        date={date}
-        onSaved={refresh}
-        prefill={manualPrefill}
-      />
-      <TdeeCalculator
-        onSetGoal={async (goal, meta) => {
-          await applyGoal(date, goal, meta);
-          await refresh();
-        }}
-        onOverride={async (g) => {
-          await overrideGoal(g, date);
-          await refresh();
-        }}
-      />
-      <SettingsPanel day={day} onSaved={refresh} />
 
       {/* Bottom thumb-zone input bar (AC-8): text composer + Force web
           search toggle, Manual entry link, and Photo/Barcode/Voice capture */}
-      <div
-        style={{
-          position: "fixed", left: 0, right: 0, bottom: 0, padding: "10px 12px calc(10px + env(safe-area-inset-bottom))",
-          background: "var(--bg)", borderTop: "1px solid var(--border)", display: "grid", gap: 8, zIndex: 10,
-        }}
-      >
-        <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
-          <label style={{ flex: 1, display: "grid", gap: 4, fontSize: 13 }}>
-            Meal description
-            <textarea
-              rows={2}
-              value={mealText}
-              onChange={(e) => setMealText(e.target.value)}
-              placeholder="e.g. 200g chicken breast and a bowl of white rice"
-              style={{ width: "100%", boxSizing: "border-box" }}
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => void callEstimate()}
-            style={{ padding: "12px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
-          >
-            Estimate
-          </button>
-        </div>
-        <div style={{ display: "flex", gap: 8, justifyContent: "space-around", alignItems: "center", flexWrap: "wrap" }}>
-          <a href="#manual-entry" style={{ padding: "10px 16px", borderRadius: 999, background: "#2da44e", color: "#fff", textDecoration: "none", fontWeight: 600 }}>
-            Manual
-          </a>
-          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <input
-              type="checkbox"
-              checked={forceWebSearch}
-              onChange={(e) => setForceWebSearch(e.target.checked)}
-            />{" "}
-            Force web search
-          </label>
-          <button
-            type="button"
-            onClick={() => {
-              stopBarcodeCamera();
-              setPhotoOpen(true);
-              setBarcodeOpen(false);
-              setPhotoError(null);
-            }}
-          >
-            Photo
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setBarcodeOpen(true);
-              setPhotoOpen(false);
-              setBarcodeError(null);
-            }}
-          >
-            Barcode
-          </button>
-          <button type="button" onClick={() => void startVoiceRecording()}>
-            Voice
-          </button>
+      <div className="dock">
+        <div className="dock-inner">
+          <div className="dock-composer">
+            <label className="field dock-field">
+              Meal description
+              <textarea
+                rows={2}
+                value={mealText}
+                onChange={(e) => setMealText(e.target.value)}
+                placeholder="e.g. 200g chicken breast and a bowl of white rice"
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void callEstimate()}
+            >
+              Estimate
+            </button>
+          </div>
+          <div className="dock-actions">
+            <a href="#manual-entry" className="btn btn-secondary btn-sm">
+              <IconPencil />
+              Manual
+            </a>
+            <label className="check dock-check">
+              <input
+                type="checkbox"
+                checked={forceWebSearch}
+                onChange={(e) => setForceWebSearch(e.target.checked)}
+              />
+              Force web search
+            </label>
+            <div className="dock-tools">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  stopBarcodeCamera();
+                  setPhotoOpen(true);
+                  setBarcodeOpen(false);
+                  setPhotoError(null);
+                }}
+              >
+                <IconCamera />
+                Photo
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setBarcodeOpen(true);
+                  setPhotoOpen(false);
+                  setBarcodeError(null);
+                }}
+              >
+                <IconBarcode />
+                Barcode
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void startVoiceRecording()}
+              >
+                <IconMic />
+                Voice
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </main>
   );
+
 }
 
 function PreviewConfirmPanel({
@@ -1698,48 +1905,48 @@ function PreviewConfirmPanel({
     previewHasMissingRequiredValues(preview.items) || preview.hasMissingRequiredValues === true;
   const effectivePantryCandidate = derivePantryCandidate(preview);
   const field = (label: string, el: React.ReactNode) => (
-    <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+    <label className="field">
       {label}
       {el}
     </label>
   );
 
   return (
-    <section className="card" style={{ padding: 16, marginTop: 16 }} aria-label="Preview and confirm AI estimate">
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>Preview &amp; Confirm</h2>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-        Search: {searchBadgeText(preview.searchStatus)}
-        {preview.providerUsed ? ` · provider: ${preview.providerUsed}` : ""}
+    <section className="panel" aria-label="Preview and confirm AI estimate">
+      <h2 className="panel-title">Preview &amp; Confirm</h2>
+      <p className="panel-sub">
+        <span>Search: {searchBadgeText(preview.searchStatus)}</span>
+        {preview.providerUsed ? <span>{" "}Provider: {preview.providerUsed}</span> : null}
       </p>
       {preview.fallbackUsed ? (
-        <p>Fallback provider used for this estimate.</p>
+        <p className="hint">Fallback provider used for this estimate.</p>
       ) : null}
       {preview.flaggedFields && preview.flaggedFields.length > 0 ? (
-        <div role="alert" style={{ display: "grid", gap: 4, color: "#b7791f", fontSize: 13 }}>
+        <div role="alert" className="warn-box">
           {preview.flaggedFields.map((f) => (
-            <p key={f} style={{ margin: 0 }}>
-              {fieldDisplayName(f)} was unreadable or low-confidence — enter it manually before confirming.
+            <p key={f}>
+              {fieldDisplayName(f)} was unreadable or low-confidence. Enter it manually before confirming.
             </p>
           ))}
         </div>
       ) : null}
       {preview.mode === "correction" && preview.originalKcal !== undefined ? (
-        <p>
-          kcal change: {r0(Math.abs(totals.kcal - preview.originalKcal))} kcal ({r0(preview.originalKcal)} →{" "}
+        <p className="hint">
+          kcal change: {r0(Math.abs(totals.kcal - preview.originalKcal))} kcal ({r0(preview.originalKcal)} to{" "}
           {r0(totals.kcal)})
         </p>
       ) : null}
-      <div style={{ display: "grid", gap: 12 }}>
+      <div className="stack-sm">
         {preview.items.map((item, i) => (
-          <div key={i} style={{ display: "grid", gap: 8, borderTop: i > 0 ? "1px solid var(--border)" : undefined, paddingTop: i > 0 ? 10 : 0 }}>
+          <div key={i} className="preview-item">
             {item.assumptionNote ? (
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>{item.assumptionNote}</p>
+              <p className="hint">{item.assumptionNote}</p>
             ) : null}
             {field(
               `Preview item ${i + 1} name`,
               <input value={item.name} onChange={(e) => onChangeItem(i, { name: e.target.value })} />,
             )}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="field-grid-2">
               {field(
                 `Preview item ${i + 1} calories (kcal)`,
                 <input type="number" step="any" min="0" value={item.kcal} onChange={(e) => onChangeItem(i, { kcal: e.target.value })} />,
@@ -1769,27 +1976,32 @@ function PreviewConfirmPanel({
                 <input value={item.unit} onChange={(e) => onChangeItem(i, { unit: e.target.value })} />,
               )}
             </div>
-            <button type="button" onClick={() => onRemoveItem(i)}>
-              Remove item {i + 1}
-            </button>
+            <div className="row">
+              <button type="button" className="btn btn-ghost btn-sm btn-danger-text" onClick={() => onRemoveItem(i)}>
+                Remove item {i + 1}
+              </button>
+            </div>
           </div>
         ))}
       </div>
       {preview.items.length > 1 ? (
-        <p style={{ fontWeight: 600 }}>
-          Subtotal: {r0(totals.kcal)} kcal · P {r1(totals.proteinG)}g · C {r1(totals.carbsG)}g · F {r1(totals.fatG)}g
+        <p className="subtotal">
+          <span>Subtotal: {r0(totals.kcal)} kcal · P {r1(totals.proteinG)}g</span>
+          <span>C {r1(totals.carbsG)}g</span>
+          <span>F {r1(totals.fatG)}g</span>
         </p>
       ) : null}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-        <button type="button" onClick={onCancel}>Cancel</button>
+      <div className="row">
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
         {preview.mode === "photo" ? (
-          <button type="button" onClick={onRetake}>
+          <button type="button" className="btn btn-secondary" onClick={onRetake}>
             Retake photo
           </button>
         ) : null}
         {effectivePantryCandidate ? (
           <button
             type="button"
+            className="btn btn-secondary"
             disabled={missingRequired}
             onClick={async () => {
               if (!effectivePantryCandidate || missingRequired) return;
@@ -1807,14 +2019,14 @@ function PreviewConfirmPanel({
         ) : null}
         <button
           type="button"
+          className="btn btn-primary"
           onClick={onConfirm}
           disabled={missingRequired}
-          style={{ padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
         >
           Confirm &amp; Save
         </button>
       </div>
-      {pantryMsg ? <p role="status">{pantryMsg}</p> : null}
+      {pantryMsg ? <p role="status" className="form-ok">{pantryMsg}</p> : null}
     </section>
   );
 }
@@ -1844,33 +2056,38 @@ function FavoritesPanel({
   }
 
   return (
-    <section className="card" style={{ padding: 16, marginTop: 12, display: "grid", gap: 12 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>Favorites &amp; Recent</h2>
+    <section className="panel" aria-labelledby="favorites-title">
+      <h2 id="favorites-title" className="panel-title">Favorites &amp; Recent</h2>
       {error || actionError ? (
-        <p role="alert" style={{ color: "#cf222e", margin: 0 }}>
+        <p role="alert" className="form-error">
           {actionError ?? error}
         </p>
       ) : null}
       {!data ? (
-        <p className="muted" style={{ margin: 0 }}>Loading…</p>
+        <p className="hint">Loading…</p>
       ) : (
         <>
-          <div>
-            <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>Pantry</h3>
+          <div className="fav-group">
+            <h3 className="fav-title">Pantry</h3>
             {data.pantryItems.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              <p className="empty-state">
                 No Pantry items yet. Save a scanned label or barcode product to reuse it here.
               </p>
             ) : (
-              <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
+              <ul className="item-list">
                 {data.pantryItems.map((item) => (
-                  <li key={item.id} className="card" style={{ padding: 10, display: "grid", gap: 6 }}>
-                    <strong>{item.name}</strong>
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      {r1(item.kcalPer100g)} kcal/100g · P {r1(item.proteinPer100g)}g · C{" "}
-                      {r1(item.carbsPer100g)}g · F {r1(item.fatPer100g)}g · default {item.defaultServingGrams}g
-                    </span>
-                    <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                  <li key={item.id} className="card item-card">
+                    <div className="item-head">
+                      <strong>{item.name}</strong>
+                    </div>
+                    <div className="item-meta">
+                      <span>{r1(item.kcalPer100g)} kcal/100g</span>
+                      <span>P {r1(item.proteinPer100g)}g</span>
+                      <span>C {r1(item.carbsPer100g)}g</span>
+                      <span>F {r1(item.fatPer100g)}g</span>
+                      <span>Default {item.defaultServingGrams}g</span>
+                    </div>
+                    <label className="field">
                       Re-log grams for {item.name}
                       <input
                         type="number"
@@ -1881,9 +2098,10 @@ function FavoritesPanel({
                         onChange={(e) => setGramsById((prev) => ({ ...prev, [item.id]: e.target.value }))}
                       />
                     </label>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <div className="action-row">
                       <button
                         type="button"
+                        className="btn btn-secondary btn-sm"
                         onClick={() =>
                           void runAction(async () => {
                             const raw = (gramsById[item.id] ?? "").trim();
@@ -1896,6 +2114,7 @@ function FavoritesPanel({
                       </button>
                       <button
                         type="button"
+                        className="btn btn-ghost btn-sm btn-danger-text"
                         onClick={() => void runAction(() => deletePantryItemAction(item.id))}
                       >
                         Remove from Pantry
@@ -1907,32 +2126,38 @@ function FavoritesPanel({
             )}
           </div>
 
-          <div>
-            <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>Favorites</h3>
+          <div className="fav-group">
+            <h3 className="fav-title">Favorites</h3>
             {data.favoriteMeals.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              <p className="empty-state">
                 No saved Favorites yet. Use Save to Favorites on a day entry, grouped card, or Recent meal.
               </p>
             ) : (
-              <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
+              <ul className="item-list">
                 {data.favoriteMeals.map((fav) => {
                   const kcal = fav.items.reduce((sum, it) => sum + it.kcal, 0);
                   const protein = fav.items.reduce((sum, it) => sum + it.proteinG, 0);
                   const carbs = fav.items.reduce((sum, it) => sum + it.carbsG, 0);
                   const fat = fav.items.reduce((sum, it) => sum + it.fatG, 0);
                   return (
-                    <li key={fav.id} className="card" style={{ padding: 10, display: "grid", gap: 6 }}>
-                      <strong>{fav.name}</strong>
-                      <span className="muted" style={{ fontSize: 12 }}>
-                        {fav.kind === "group" ? `${fav.items.length} items` : "Single item"} · {r0(kcal)} kcal · P{" "}
-                        {r1(protein)}g · C {r1(carbs)}g · F {r1(fat)}g
-                      </span>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <button type="button" onClick={() => void runAction(() => relogFavoriteMeal(fav.id, date))}>
+                    <li key={fav.id} className="card item-card">
+                      <div className="item-head">
+                        <strong>{fav.name}</strong>
+                      </div>
+                      <div className="item-meta">
+                        <span>{fav.kind === "group" ? `${fav.items.length} items` : "Single item"}</span>
+                        <span>{r0(kcal)} kcal</span>
+                        <span>P {r1(protein)}g</span>
+                        <span>C {r1(carbs)}g</span>
+                        <span>F {r1(fat)}g</span>
+                      </div>
+                      <div className="action-row">
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void runAction(() => relogFavoriteMeal(fav.id, date))}>
                           Re-log
                         </button>
                         <button
                           type="button"
+                          className="btn btn-ghost btn-sm btn-danger-text"
                           onClick={() => void runAction(() => deleteFavoriteMealAction(fav.id))}
                         >
                           Remove from Favorites
@@ -1945,26 +2170,31 @@ function FavoritesPanel({
             )}
           </div>
 
-          <div>
-            <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>Recent meals</h3>
+          <div className="fav-group">
+            <h3 className="fav-title">Recent meals</h3>
             {data.recentMeals.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>No recent meals yet.</p>
+              <p className="empty-state">No recent meals yet.</p>
             ) : (
-              <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
+              <ul className="item-list">
                 {data.recentMeals.map((recent) => (
-                  <li key={recent.key} className="card" style={{ padding: 10, display: "grid", gap: 6 }}>
-                    <strong>{recent.name}</strong>
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      {recent.kind === "group" ? `${recent.items.length} items` : "Single item"} ·{" "}
-                      {r0(recent.totalKcal)} kcal · P {r1(recent.totalProteinG)}g · C{" "}
-                      {r1(recent.totalCarbsG)}g · F {r1(recent.totalFatG)}g
-                    </span>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      <button type="button" onClick={() => void runAction(() => relogRecentMeal(recent, date))}>
+                  <li key={recent.key} className="card item-card">
+                    <div className="item-head">
+                      <strong>{recent.name}</strong>
+                    </div>
+                    <div className="item-meta">
+                      <span>{recent.kind === "group" ? `${recent.items.length} items` : "Single item"}</span>
+                      <span>{r0(recent.totalKcal)} kcal</span>
+                      <span>P {r1(recent.totalProteinG)}g</span>
+                      <span>C {r1(recent.totalCarbsG)}g</span>
+                      <span>F {r1(recent.totalFatG)}g</span>
+                    </div>
+                    <div className="action-row">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void runAction(() => relogRecentMeal(recent, date))}>
                         Re-log
                       </button>
                       <button
                         type="button"
+                        className="btn btn-secondary btn-sm"
                         onClick={() =>
                           void runAction(() =>
                             saveFavoriteMealAction({
@@ -2059,24 +2289,24 @@ function HistoryTrendsSection({
   }
 
   return (
-    <section className="card" style={{ padding: 16, marginTop: 16, display: "grid", gap: 12 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>History &amp; Trends</h2>
-      {error ? <p role="alert" style={{ color: "#cf222e", margin: 0 }}>{error}</p> : null}
+    <section className="panel" aria-labelledby="trends-title">
+      <h2 id="trends-title" className="panel-title">History &amp; Trends</h2>
+      {error ? <p role="alert" className="form-error">{error}</p> : null}
 
-      <div style={{ display: "flex", gap: 8 }}>
+      <div className="row">
         <button
           type="button"
+          className="btn btn-sm toggle-btn"
           aria-pressed={windowDays === 7}
           onClick={() => setWindowDays(7)}
-          style={{ fontWeight: windowDays === 7 ? 700 : undefined }}
         >
           7 days
         </button>
         <button
           type="button"
+          className="btn btn-sm toggle-btn"
           aria-pressed={windowDays === 30}
           onClick={() => setWindowDays(30)}
-          style={{ fontWeight: windowDays === 30 ? 700 : undefined }}
         >
           30 days
         </button>
@@ -2086,9 +2316,9 @@ function HistoryTrendsSection({
         role="img"
         aria-label="Calorie trend chart"
         viewBox={`0 0 ${chartW} ${chartH}`}
-        style={{ width: "100%", height: 120 }}
+        className="chart-svg"
       >
-        <line x1="8" y1={baseline} x2={chartW - 8} y2={baseline} stroke="var(--border)" strokeWidth="1" />
+        <line x1="8" y1={baseline} x2={chartW - 8} y2={baseline} className="chart-axis" strokeWidth="1" />
         {points.map((p, i) => {
           const x = 8 + i * slot + (slot - barW) / 2;
           const h = Math.max(0, (p.kcal / maxKcal) * usableH);
@@ -2100,7 +2330,7 @@ function HistoryTrendsSection({
                 y={baseline - th}
                 width={barW}
                 height={th}
-                fill="var(--border)"
+                className="chart-target"
                 opacity="0.6"
               />
               <rect
@@ -2108,24 +2338,27 @@ function HistoryTrendsSection({
                 y={baseline - h}
                 width={barW}
                 height={h}
-                fill="#2da44e"
+                className="chart-bar"
                 rx="1"
               />
             </g>
           );
         })}
       </svg>
-      <p style={{ margin: 0, fontSize: 13 }}>
-        {windowDays === 7 ? "7-day average" : "30-day average"}:{" "}
-        {r0(series?.averageLoggedKcal ?? 0)} kcal logged
-        {series ? ` across ${series.loggedDaysCount} day(s)` : ""} · full-window{" "}
-        {r0(series?.averageWindowKcal ?? 0)} kcal · P {r1(series?.averageLoggedMacros.proteinG ?? 0)}g
+      <p className="stat-line">
+        <span>
+          {windowDays === 7 ? "7-day average" : "30-day average"}:{" "}
+          {r0(series?.averageLoggedKcal ?? 0)} kcal logged
+          {series ? ` across ${series.loggedDaysCount} day(s)` : ""}
+        </span>
+        <span>Full window: {r0(series?.averageWindowKcal ?? 0)} kcal</span>
+        <span>Protein: {r1(series?.averageLoggedMacros.proteinG ?? 0)}g</span>
       </p>
 
-      <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-        <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Weight log</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+      <div className="result-box">
+        <h3 className="fav-title">Weight log</h3>
+        <div className="field-grid-2">
+          <label className="field">
             Check-in weight (kg)
             <input
               type="number"
@@ -2135,19 +2368,19 @@ function HistoryTrendsSection({
               onChange={(e) => setWeightKg(e.target.value)}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+          <label className="field">
             Check-in date
             <input type="date" value={checkInDate} onChange={(e) => setCheckInDate(e.target.value)} />
           </label>
         </div>
-        <label style={{ display: "grid", gap: 4, fontSize: 13, marginTop: 8 }}>
+        <label className="field">
           Weight note (optional)
           <input value={weightNote} onChange={(e) => setWeightNote(e.target.value)} />
         </label>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
-          <button type="button" onClick={() => void submitWeight()}>Log weight</button>
+        <div className="row">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void submitWeight()}>Log weight</button>
         </div>
-        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 8 }}>
+        <label className="check">
           <input
             type="checkbox"
             checked={autoRecalc}
@@ -2161,37 +2394,37 @@ function HistoryTrendsSection({
                   setWeightError(err instanceof Error ? err.message : "Could not save auto-recalc setting.");
                 });
             }}
-          />{" "}
+          />
           Auto-recalculate TDEE on weight check-in
         </label>
-        {weightError ? <p role="alert" style={{ color: "#cf222e", margin: "6px 0 0" }}>{weightError}</p> : null}
+        {weightError ? <p role="alert" className="form-error">{weightError}</p> : null}
 
         <svg
           role="img"
           aria-label="Weight trend chart"
           viewBox={`0 0 ${chartW} 80`}
-          style={{ width: "100%", height: 80, marginTop: 10 }}
+          className="chart-svg weight-chart"
         >
           {weightPoints.length > 1 ? (
-            <polyline points={trendLine} fill="none" stroke="#2da44e" strokeWidth="2" />
+            <polyline points={trendLine} className="chart-line" strokeWidth="2" />
           ) : null}
           {weightPoints.map((p, i) => (
-            <circle key={p.id} cx={wx(i)} cy={wy(p.weightKg)} r="3" fill="#2da44e" />
+            <circle key={p.id} cx={wx(i)} cy={wy(p.weightKg)} r="3" className="chart-dot" />
           ))}
         </svg>
 
         {trends && trends.weightCheckIns.length > 0 ? (
-          <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0", display: "grid", gap: 6 }}>
+          <ul className="item-list">
             {trends.weightCheckIns.map((w) => (
-              <li
-                key={w.id}
-                style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", fontSize: 13 }}
-              >
-                <span>
-                  {w.localDate} · {w.weightKg} kg{w.note ? ` · ${w.note}` : ""}
+              <li key={w.id} className="row-between">
+                <span className="chip-line">
+                  <span>{w.localDate}</span>
+                  <span>{w.weightKg} kg</span>
+                  {w.note ? <span>{w.note}</span> : null}
                 </span>
                 <button
                   type="button"
+                  className="btn btn-ghost btn-sm btn-danger-text"
                   onClick={() => {
                     void deleteWeightCheckInAction(w.id).then(() => onChanged());
                   }}
@@ -2204,18 +2437,18 @@ function HistoryTrendsSection({
         ) : null}
       </div>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+      <div className="row result-box">
         <a
           href="/api/export?format=csv"
           download
-          style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", color: "var(--fg)", textDecoration: "none" }}
+          className="btn btn-secondary btn-sm"
         >
           Export CSV
         </a>
         <a
           href="/api/export?format=json"
           download
-          style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid var(--border)", color: "var(--fg)", textDecoration: "none" }}
+          className="btn btn-secondary btn-sm"
         >
           Export JSON
         </a>
@@ -2227,10 +2460,10 @@ function HistoryTrendsSection({
 function MacroBar({ label, value, goal }: { label: string; value: number; goal: number }) {
   const pct = goal > 0 ? Math.min(100, (value / goal) * 100) : 0;
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}>
-        <span>{label}</span>
-        <span>{r1(value)}g / {r1(goal)}g</span>
+    <div className="macro-row">
+      <div className="macro-head">
+        <span className="macro-label">{label}</span>
+        <span className="macro-value">{r1(value)}g / {r1(goal)}g</span>
       </div>
       <div className="macro-bar-bg">
         <div className="macro-bar-fill" style={{ width: `${pct}%` }} />
@@ -2303,21 +2536,27 @@ function EntryRow({
 
   const body = (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-        <strong>{entry.name}</strong>
-        <span>
-          {r0(entry.kcal)} kcal · P {r1(entry.proteinG)}g · C {r1(entry.carbsG)}g · F {r1(entry.fatG)}g
-        </span>
+      <div className="entry-top">
+        <strong className="entry-name">{entry.name}</strong>
+        <div className="entry-figures">
+          <span>
+            {r0(entry.kcal)} kcal · P {r1(entry.proteinG)}g
+          </span>
+          <span>C {r1(entry.carbsG)}g</span>
+          <span>F {r1(entry.fatG)}g</span>
+        </div>
       </div>
-      <div className="muted" style={{ fontSize: 13 }}>
-        {entry.grams ? `${entry.grams}g · ` : entry.quantity ? `${entry.quantity} ${entry.unit ?? ""} · ` : ""}
-        {new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-        {entry.assumptionNote ? ` · ${entry.assumptionNote}` : ""}
+      <div className="entry-meta">
+        {entry.grams ? <span>{entry.grams}g</span> : entry.quantity ? <span>{entry.quantity} {entry.unit ?? ""}</span> : null}
+        <span>
+          {new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </span>
+        {entry.assumptionNote ? <span className="entry-assumption">{entry.assumptionNote}</span> : null}
       </div>
       {editing ? (
-        <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+        <div className="entry-edit">
           <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <div style={{ display: "flex", gap: 6 }}>
+          <div className="entry-edit-grid">
             <input aria-label="Calories kcal" type="number" value={kcal} onChange={(e) => setKcal(e.target.value)} />
             <input aria-label="Protein g" type="number" value={proteinG} onChange={(e) => setProteinG(e.target.value)} />
             <input aria-label="Carbs g" type="number" value={carbsG} onChange={(e) => setCarbsG(e.target.value)} />
@@ -2326,33 +2565,35 @@ function EntryRow({
           {entry.grams ? (
             <input aria-label="Grams" type="number" value={editGrams} onChange={(e) => setEditGrams(e.target.value)} />
           ) : null}
-          <div style={{ display: "flex", gap: 6 }}>
-            <button onClick={() => void saveEdit()}>Save</button>
-            <button onClick={() => setEditing(false)}>Cancel</button>
+          <div className="row">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveEdit()}>Save</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>Cancel</button>
           </div>
         </div>
       ) : (
-        <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <button onClick={openEdit}>Edit</button>
+        <div className="entry-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={openEdit}>Edit</button>
           {onCorrect ? (
-            <button type="button" onClick={onCorrect}>Correct with AI</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onCorrect}>Correct with AI</button>
           ) : null}
           {onSaveFavorite ? (
-            <button type="button" onClick={() => void onSaveFavorite()}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void onSaveFavorite()}>
               Save to Favorites
             </button>
           ) : null}
           {entry.grams ? (
-            <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            <span className="scale-control">
               <input
+                className="scale-input"
                 aria-label={`New grams for ${entry.name}`}
                 type="number"
                 value={scaleGrams}
                 onChange={(e) => setGramsDraft({ forGrams: entry.grams, value: e.target.value })}
-                style={{ width: 80 }}
               />
               g
               <button
+                type="button"
+                className="btn btn-secondary btn-sm"
                 onClick={async () => {
                   await scaleEntryByGrams(entry.id, Number(scaleGrams));
                   setGramsDraft(null);
@@ -2363,9 +2604,11 @@ function EntryRow({
               </button>
             </span>
           ) : (
-            <span style={{ display: "flex", gap: 4 }}>
+            <span className="row">
               {[0.5, 1.5, 2].map((m) => (
                 <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
                   key={m}
                   onClick={async () => {
                     await scaleEntryByMultiplier(entry.id, m);
@@ -2377,16 +2620,16 @@ function EntryRow({
               ))}
             </span>
           )}
-          <button onClick={onDelete}>Delete</button>
+          <button type="button" className="btn btn-ghost btn-sm btn-danger-text" onClick={onDelete}>Delete</button>
         </div>
       )}
     </>
   );
 
   return nested ? (
-    <div style={{ padding: "8px 0", borderTop: "1px solid var(--border)" }}>{body}</div>
+    <div className="nested-entry">{body}</div>
   ) : (
-    <div className="card" style={{ padding: 12 }}>{body}</div>
+    <div className="card entry-card">{body}</div>
   );
 }
 
@@ -2469,27 +2712,27 @@ function ManualEntryForm({
   }
 
   const field = (label: string, el: React.ReactNode) => (
-    <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+    <label className="field">
       {label}
       {el}
     </label>
   );
 
   return (
-    <section id="manual-entry" className="card" style={{ padding: 16, marginTop: 16 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>Manual entry</h2>
-      <p className="muted" style={{ fontSize: 13 }} suppressHydrationWarning>
+    <section id="manual-entry" className="panel" aria-labelledby="manual-entry-title">
+      <h2 id="manual-entry-title" className="panel-title">Manual entry</h2>
+      <p className="hint" suppressHydrationWarning>
         Saves to {date}. Grams XOR quantity+unit. Add another item to log a
         multi-item submission as one grouped card.
       </p>
-      <form onSubmit={submit} style={{ display: "grid", gap: 10 }}>
+      <form onSubmit={submit} className="stack-sm">
         {items.map((it, i) => (
-          <div key={i} style={{ display: "grid", gap: 8, borderTop: i > 0 ? "1px solid var(--border)" : undefined, paddingTop: i > 0 ? 10 : 0 }}>
+          <div key={i} className={i > 0 ? "preview-item" : "stack-xs"}>
             {field(
               i === 0 ? "Name" : `Item ${i + 1} name`,
               <input value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} required={i === 0} />
             )}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="field-grid-2">
               {field(i === 0 ? "Calories (kcal)" : `Item ${i + 1} calories (kcal)`, <input type="number" step="any" min="0" value={it.kcal} onChange={(e) => setItem(i, { kcal: e.target.value })} required={i === 0} />)}
               {field(i === 0 ? "Protein (g)" : `Item ${i + 1} protein (g)`, <input type="number" step="any" min="0" value={it.proteinG} onChange={(e) => setItem(i, { proteinG: e.target.value })} />)}
               {field(i === 0 ? "Carbs (g)" : `Item ${i + 1} carbs (g)`, <input type="number" step="any" min="0" value={it.carbsG} onChange={(e) => setItem(i, { carbsG: e.target.value })} />)}
@@ -2499,24 +2742,35 @@ function ManualEntryForm({
               {i === 0 ? field("Unit (e.g. egg)", <input value={it.unit} onChange={(e) => setItem(i, { unit: e.target.value })} />) : null}
             </div>
             {items.length > 1 ? (
-              <button type="button" onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== i))}>
-                Remove item {i + 1}
-              </button>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm btn-danger-text"
+                  onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== i))}
+                >
+                  Remove item {i + 1}
+                </button>
+              </div>
             ) : null}
           </div>
         ))}
-        <button type="button" onClick={() => setItems((prev) => [...prev, blankItem()])}>
-          Add another item
-        </button>
-        {error ? <p role="alert" style={{ color: "#cf222e" }}>{error}</p> : null}
-        <button type="submit" style={{ padding: "12px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}>
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setItems((prev) => [...prev, blankItem()])}
+          >
+            Add another item
+          </button>
+        </div>
+        {error ? <p role="alert" className="form-error">{error}</p> : null}
+        <button type="submit" className="btn btn-primary btn-block">
           Add entry
         </button>
       </form>
     </section>
   );
 }
-
 
 function TdeeCalculator({
   onSetGoal,
@@ -2570,86 +2824,115 @@ function TdeeCalculator({
     setNotice("Daily goal updated for the viewed date.");
   }
 
-  const sel = { width: "100%", padding: "8px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" };
-  const inp = sel;
-
   return (
-    <section className="card" style={{ padding: 16, marginTop: 16 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>TDEE calculator (metric)</h2>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <label>Gender
-          <select style={sel} value={gender} onChange={(e) => setGender(e.target.value as "male" | "female")}>
+    <section className="panel" aria-labelledby="tdee-title">
+      <h2 id="tdee-title" className="panel-title">TDEE calculator (metric)</h2>
+      <div className="field-grid-2">
+        <label className="field">Gender
+          <select value={gender} onChange={(e) => setGender(e.target.value as "male" | "female")}>
             <option value="male">Male</option>
             <option value="female">Female</option>
           </select>
         </label>
-        <label>Age (years)<input style={inp} type="number" value={ageYears} onChange={(e) => setAgeYears(e.target.value)} /></label>
-        <label>Weight (kg)<input style={inp} type="number" step="any" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} /></label>
-        <label>Height (cm)<input style={inp} type="number" step="any" value={heightCm} onChange={(e) => setHeightCm(e.target.value)} /></label>
-        <label>Activity
-          <select style={sel} value={multiplier} onChange={(e) => setMultiplier(e.target.value)}>
+        <label className="field">Age (years)<input type="number" value={ageYears} onChange={(e) => setAgeYears(e.target.value)} /></label>
+        <label className="field">Weight (kg)<input type="number" step="any" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} /></label>
+        <label className="field">Height (cm)<input type="number" step="any" value={heightCm} onChange={(e) => setHeightCm(e.target.value)} /></label>
+        <label className="field">Activity
+          <select value={multiplier} onChange={(e) => setMultiplier(e.target.value)}>
             {ACTIVITY_LEVELS.map((a) => (
               <option key={a.key} value={a.multiplier}>{a.label} ({a.multiplier})</option>
             ))}
           </select>
         </label>
-        <label>Body fat % (optional)<input style={inp} type="number" step="any" value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} /></label>
+        <label className="field">Body fat % (optional)<input type="number" step="any" value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} /></label>
       </div>
-      <button onClick={compute} style={{ marginTop: 12, padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}>
-        Calculate
-      </button>
-      {calcError ? <p role="alert" style={{ color: "#cf222e" }}>{calcError}</p> : null}
-      {notice ? <p role="status">{notice}</p> : null}
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={compute}>
+          Calculate
+        </button>
+      </div>
+      {calcError ? <p role="alert" className="form-error">{calcError}</p> : null}
+      {notice ? <p role="status" className="form-ok">{notice}</p> : null}
       {result ? (
-        <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-          <div>BMR {r0(result.bmr)} kcal · Maintenance {r0(result.tabs.maintenance.kcal)} kcal/day ({r0(result.weeklyMaintenanceKcal)}/week)</div>
-          <div className="muted" style={{ fontSize: 13 }}>
-            Sedentary {r0(result.tdeeByActivity.sedentary)} · Light {r0(result.tdeeByActivity.light)} · Moderate {r0(result.tdeeByActivity.moderate)} · Heavy {r0(result.tdeeByActivity.heavy)} · Athlete {r0(result.tdeeByActivity.athlete)}
+        <div className="stack-md">
+          <div className="tdee-summary">
+            <span>BMR {r0(result.bmr)} kcal</span>
+            <span>Maintenance {r0(result.tabs.maintenance.kcal)} kcal/day ({r0(result.weeklyMaintenanceKcal)}/week)</span>
           </div>
-          <div>BMI {r1(result.bmi.value)} ({result.bmi.classification})</div>
-          <div className="muted" style={{ fontSize: 13 }}>
-            Ideal weight — Hamwi {r1(result.idealWeightKg.hamwi)}kg · Devine {r1(result.idealWeightKg.devine)}kg · Robinson {r1(result.idealWeightKg.robinson)}kg · Miller {r1(result.idealWeightKg.miller)}kg · Max muscular potential (Berkhan, weight at 5% body fat) {r1(result.maxMuscularPotentialKg)}kg
+          <div className="kv-grid">
+            <div className="kv"><span className="kv-label">Sedentary</span><span className="kv-value">{r0(result.tdeeByActivity.sedentary)} kcal</span></div>
+            <div className="kv"><span className="kv-label">Light</span><span className="kv-value">{r0(result.tdeeByActivity.light)} kcal</span></div>
+            <div className="kv"><span className="kv-label">Moderate</span><span className="kv-value">{r0(result.tdeeByActivity.moderate)} kcal</span></div>
+            <div className="kv"><span className="kv-label">Heavy</span><span className="kv-value">{r0(result.tdeeByActivity.heavy)} kcal</span></div>
+            <div className="kv"><span className="kv-label">Athlete</span><span className="kv-value">{r0(result.tdeeByActivity.athlete)} kcal</span></div>
           </div>
-          {(["maintenance", "cutting", "bulking"] as const).map((tab) => (
-            <div key={tab} className="card" style={{ padding: 12 }}>
-              <strong style={{ textTransform: "capitalize" }}>{tab}</strong> — {r0(result.tabs[tab].kcal)} kcal
-              {(["moderateCarb", "lowerCarb", "higherCarb"] as const).map((split) => {
-                const s = result.tabs[tab].splits[split];
-                const label = split === "moderateCarb" ? "Moderate Carb 30/35/35" : split === "lowerCarb" ? "Lower Carb 40/40/20" : "Higher Carb 30/20/50";
-                return (
-                  <div key={split} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
-                    <span style={{ fontSize: 14 }}>{label}: P {r1(s.proteinG)}g · C {r1(s.carbsG)}g · F {r1(s.fatG)}g</span>
-                    <button onClick={() => void setGoal({ tab, split })}>Set as my daily goal</button>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-          <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
-            <label>Custom offset (kcal)
-              <input style={inp} type="number" value={customOffset} onChange={(e) => setCustomOffset(e.target.value)} />
+          <p className="stat-line">BMI {r1(result.bmi.value)} ({result.bmi.classification})</p>
+          <div className="kv-grid">
+            <div className="kv"><span className="kv-label">Ideal weight Hamwi</span><span className="kv-value">{r1(result.idealWeightKg.hamwi)} kg</span></div>
+            <div className="kv"><span className="kv-label">Ideal weight Devine</span><span className="kv-value">{r1(result.idealWeightKg.devine)} kg</span></div>
+            <div className="kv"><span className="kv-label">Ideal weight Robinson</span><span className="kv-value">{r1(result.idealWeightKg.robinson)} kg</span></div>
+            <div className="kv"><span className="kv-label">Ideal weight Miller</span><span className="kv-value">{r1(result.idealWeightKg.miller)} kg</span></div>
+            <div className="kv"><span className="kv-label">Max muscular potential (Berkhan, weight at 5% body fat)</span><span className="kv-value">{r1(result.maxMuscularPotentialKg)} kg</span></div>
+          </div>
+          <div className="tier-list">
+            {(["maintenance", "cutting", "bulking"] as const).map((tab) => (
+              <div key={tab} className="tier">
+                <div className="tier-head">
+                  <strong className="tier-name">{tab}</strong>
+                  <span className="num">{r0(result.tabs[tab].kcal)} kcal</span>
+                </div>
+                {(["moderateCarb", "lowerCarb", "higherCarb"] as const).map((split) => {
+                  const s = result.tabs[tab].splits[split];
+                  const label = split === "moderateCarb" ? "Moderate Carb 30/35/35" : split === "lowerCarb" ? "Lower Carb 40/40/20" : "Higher Carb 30/20/50";
+                  return (
+                    <div key={split} className="split-row">
+                      <span>{label}</span>
+                      <span className="split-macros">
+                        <span>P {r1(s.proteinG)}g</span>
+                        <span>C {r1(s.carbsG)}g</span>
+                        <span>F {r1(s.fatG)}g</span>
+                      </span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void setGoal({ tab, split })}>
+                        Set as my daily goal
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <div className="row">
+            <label className="field">Custom offset (kcal)
+              <input type="number" value={customOffset} onChange={(e) => setCustomOffset(e.target.value)} />
             </label>
-            <button onClick={() => void setGoal({ customOffsetKcal: Number(customOffset || 0) })}>Set custom goal</button>
+            <button type="button" className="btn btn-secondary" onClick={() => void setGoal({ customOffsetKcal: Number(customOffset || 0) })}>
+              Set custom goal
+            </button>
           </div>
         </div>
       ) : null}
 
-      <h3 style={{ fontSize: 15 }}>Manual target override</h3>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <label>Calories (kcal)<input style={inp} type="number" value={ovKcal} onChange={(e) => setOvKcal(e.target.value)} /></label>
-        <label>Protein (g)<input style={inp} type="number" value={ovP} onChange={(e) => setOvP(e.target.value)} /></label>
-        <label>Carbs (g)<input style={inp} type="number" value={ovC} onChange={(e) => setOvC(e.target.value)} /></label>
-        <label>Fat (g)<input style={inp} type="number" value={ovF} onChange={(e) => setOvF(e.target.value)} /></label>
+      <div className="result-box">
+        <h3 className="fav-title">Manual target override</h3>
+        <div className="field-grid-2">
+          <label className="field">Calories (kcal)<input type="number" value={ovKcal} onChange={(e) => setOvKcal(e.target.value)} /></label>
+          <label className="field">Protein (g)<input type="number" value={ovP} onChange={(e) => setOvP(e.target.value)} /></label>
+          <label className="field">Carbs (g)<input type="number" value={ovC} onChange={(e) => setOvC(e.target.value)} /></label>
+          <label className="field">Fat (g)<input type="number" value={ovF} onChange={(e) => setOvF(e.target.value)} /></label>
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={async () => {
+              await onOverride({ kcal: Number(ovKcal), proteinG: Number(ovP), carbsG: Number(ovC), fatG: Number(ovF) });
+              setNotice("Manual override saved (applies as the viewed date's limit goal).");
+            }}
+          >
+            Save override
+          </button>
+        </div>
       </div>
-      <button
-        style={{ marginTop: 10 }}
-        onClick={async () => {
-          await onOverride({ kcal: Number(ovKcal), proteinG: Number(ovP), carbsG: Number(ovC), fatG: Number(ovF) });
-          setNotice("Manual override saved (applies as the viewed date's limit goal).");
-        }}
-      >
-        Save override
-      </button>
     </section>
   );
 }
@@ -2679,134 +2962,148 @@ function SettingsPanel({ day, onSaved }: { day: DayView; onSaved: () => Promise<
   const [openrouterModel, setOpenrouterModel] = useState(aiSettings.openrouterModel);
   const [aiSavedMsg, setAiSavedMsg] = useState<string | null>(null);
 
-  const sel = { width: "100%", padding: "8px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" };
-
   return (
-    <section className="card" style={{ padding: 16, marginTop: 16 }}>
-      <h2 style={{ marginTop: 0, fontSize: 17 }}>Settings</h2>
+    <section className="panel" aria-labelledby="settings-title">
+      <h2 id="settings-title" className="panel-title">Settings</h2>
 
-      <h3 style={{ fontSize: 15 }}>My Food Defaults</h3>
-      <p className="muted" style={{ fontSize: 13 }}>
-        Region: Australia. Actively used by AI estimation, correction, and meal photo prompts.
-      </p>
-      <div style={{ display: "grid", gap: 8 }}>
-        <label>Meat &amp; vegetables measured
-          <select style={sel} value={meatVeg} onChange={(e) => setMeatVeg(e.target.value as "raw" | "cooked")}>
-            <option value="raw">Raw (default)</option>
-            <option value="cooked">Cooked</option>
-          </select>
-        </label>
-        <label>Jasmine white rice measured
-          <select style={sel} value={rice} onChange={(e) => setRice(e.target.value as "cooked" | "raw")}>
-            <option value="cooked">Cooked (default)</option>
-            <option value="raw">Raw</option>
-          </select>
-        </label>
-        <label>Extra personal rules
-          <textarea style={sel} rows={3} value={extra} onChange={(e) => setExtra(e.target.value)} />
-        </label>
+      <div className="result-box">
+        <h3 className="fav-title">My Food Defaults</h3>
+        <p className="hint">
+          Region: Australia. Actively used by AI estimation, correction, and meal photo prompts.
+        </p>
+        <div className="stack-sm">
+          <label className="field">Meat &amp; vegetables measured
+            <select value={meatVeg} onChange={(e) => setMeatVeg(e.target.value as "raw" | "cooked")}>
+              <option value="raw">Raw (default)</option>
+              <option value="cooked">Cooked</option>
+            </select>
+          </label>
+          <label className="field">Jasmine white rice measured
+            <select value={rice} onChange={(e) => setRice(e.target.value as "cooked" | "raw")}>
+              <option value="cooked">Cooked (default)</option>
+              <option value="raw">Raw</option>
+            </select>
+          </label>
+          <label className="field">Extra personal rules
+            <textarea rows={3} value={extra} onChange={(e) => setExtra(e.target.value)} />
+          </label>
+        </div>
       </div>
 
-      <h3 style={{ fontSize: 15 }}>AI provider</h3>
-      <p className="muted" style={{ fontSize: 13 }}>
-        Choose the primary AI provider and optional model overrides. API keys stay
-        server-side in environment variables and are never shown here.
-      </p>
-      <div style={{ display: "grid", gap: 8 }}>
-        <label>
-          Primary AI provider
-          <select
-            style={sel}
-            value={aiProvider}
-            onChange={(e) => setAiProvider(e.target.value as "opencode_go" | "openrouter")}
-          >
-            <option value="opencode_go">OpenCode Go (primary)</option>
-            <option value="openrouter">OpenRouter (primary)</option>
-          </select>
-        </label>
-        <label>
-          OpenCode Go model
-          <input style={sel} value={opencodeGoModel} onChange={(e) => setOpencodeGoModel(e.target.value)} />
-        </label>
-        <label>
-          OpenRouter model
-          <input style={sel} value={openrouterModel} onChange={(e) => setOpenrouterModel(e.target.value)} />
-        </label>
-        {aiSummary ? (
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Effective AI models — primary: {aiSummary.primary.provider} ({aiSummary.primary.model}); fallback:{" "}
-            {aiSummary.fallback.provider} ({aiSummary.fallback.model})
-            {aiSummary.primary.configured ? " · primary configured" : " · primary not configured"}
-            {aiSummary.fallback.configured ? " · fallback configured" : " · fallback not configured"}.
-          </p>
-        ) : null}
+      <div className="result-box">
+        <h3 className="fav-title">AI provider</h3>
+        <p className="hint">
+          Choose the primary AI provider and optional model overrides. API keys stay
+          server-side in environment variables and are never shown here.
+        </p>
+        <div className="stack-sm">
+          <label className="field">
+            Primary AI provider
+            <select
+              value={aiProvider}
+              onChange={(e) => setAiProvider(e.target.value as "opencode_go" | "openrouter")}
+            >
+              <option value="opencode_go">OpenCode Go (primary)</option>
+              <option value="openrouter">OpenRouter (primary)</option>
+            </select>
+          </label>
+          <label className="field">
+            OpenCode Go model
+            <input value={opencodeGoModel} onChange={(e) => setOpencodeGoModel(e.target.value)} />
+          </label>
+          <label className="field">
+            OpenRouter model
+            <input value={openrouterModel} onChange={(e) => setOpenrouterModel(e.target.value)} />
+          </label>
+          {aiSummary ? (
+            <p className="hint">
+              <span>Effective AI models: primary {aiSummary.primary.provider} ({aiSummary.primary.model}); fallback {aiSummary.fallback.provider} ({aiSummary.fallback.model}). </span>
+              <span>{aiSummary.primary.configured ? "Primary configured." : "Primary not configured."} </span>
+              <span>{aiSummary.fallback.configured ? "Fallback configured." : "Fallback not configured."}</span>
+            </p>
+          ) : null}
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={async () => {
+                await saveAiSettings({
+                  primaryProvider: aiProvider,
+                  opencodeGoModel,
+                  openrouterModel,
+                });
+                setAiSavedMsg("AI settings saved.");
+                await onSaved();
+              }}
+            >
+              Save AI settings
+            </button>
+          </div>
+          {aiSavedMsg ? <p role="status" className="form-ok">{aiSavedMsg}</p> : null}
+        </div>
+      </div>
+
+      <div className="result-box">
+        <h3 className="fav-title">Theme</h3>
+        <select
+          aria-label="Theme"
+          value={theme}
+          onChange={async (e) => {
+            const t = e.target.value as "system" | "light" | "dark";
+            setTheme(t);
+            applyThemeSetting(t);
+            await saveTheme(t);
+          }}
+        >
+          <option value="system">System (AMOLED true-black in dark)</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark (AMOLED true-black)</option>
+        </select>
+      </div>
+
+      <div className="result-box">
+        <h3 className="fav-title">Change passcode</h3>
+        <div className="stack-sm">
+          <input type="password" placeholder="Current passcode" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} autoComplete="current-password" />
+          <input type="password" placeholder="New passcode (6+ characters)" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />
+          {pwMsg ? <p role="status" className="form-ok">{pwMsg}</p> : null}
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={async () => {
+                const res = await changePasscode(currentPw, newPw);
+                setPwMsg(res.ok ? "Passcode changed. Sign in again with the new passcode." : res.error ?? "Could not change passcode.");
+                if (res.ok) {
+                  setCurrentPw(""); setNewPw("");
+                  // Server revoked all sessions including this one.
+                  router.push("/login");
+                  router.refresh();
+                }
+              }}
+            >
+              Change passcode
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="row">
         <button
+          type="button"
+          className="btn btn-primary"
           onClick={async () => {
-            await saveAiSettings({
-              primaryProvider: aiProvider,
-              opencodeGoModel,
-              openrouterModel,
-            });
-            setAiSavedMsg("AI settings saved.");
+            await saveFoodDefaults({ meatVegDefault: meatVeg, riceDefault: rice, extraRules: extra });
+            setSavedMsg("Settings saved.");
             await onSaved();
           }}
         >
-          Save AI settings
-        </button>
-        {aiSavedMsg ? <p role="status">{aiSavedMsg}</p> : null}
-      </div>
-
-      <h3 style={{ fontSize: 15 }}>Theme</h3>
-      <select
-        aria-label="Theme"
-        style={sel}
-        value={theme}
-        onChange={async (e) => {
-          const t = e.target.value as "system" | "light" | "dark";
-          setTheme(t);
-          applyThemeSetting(t);
-          await saveTheme(t);
-        }}
-      >
-        <option value="system">System (AMOLED true-black in dark)</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark (AMOLED true-black)</option>
-      </select>
-
-      <h3 style={{ fontSize: 15 }}>Change passcode</h3>
-      <div style={{ display: "grid", gap: 8 }}>
-        <input type="password" placeholder="Current passcode" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} autoComplete="current-password" />
-        <input type="password" placeholder="New passcode (6+ characters)" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />
-        {pwMsg ? <p role="status">{pwMsg}</p> : null}
-        <button
-          onClick={async () => {
-            const res = await changePasscode(currentPw, newPw);
-            setPwMsg(res.ok ? "Passcode changed. Sign in again with the new passcode." : res.error ?? "Could not change passcode.");
-            if (res.ok) {
-              setCurrentPw(""); setNewPw("");
-              // Server revoked all sessions including this one.
-              router.push("/login");
-              router.refresh();
-            }
-          }}
-        >
-          Change passcode
+          Save settings
         </button>
       </div>
+      {savedMsg ? <p role="status" className="form-ok">{savedMsg}</p> : null}
 
-      <button
-        style={{ marginTop: 16, padding: "10px 18px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
-        onClick={async () => {
-          await saveFoodDefaults({ meatVegDefault: meatVeg, riceDefault: rice, extraRules: extra });
-          setSavedMsg("Settings saved.");
-          await onSaved();
-        }}
-      >
-        Save settings
-      </button>
-      {savedMsg ? <p role="status">{savedMsg}</p> : null}
-
-      <p className="muted" style={{ fontSize: 12, marginTop: 16 }}>
+      <p className="hint">
         AI provider keys are configured server-side via environment variables; the
         switcher above stores only non-secret provider/model overrides. Voice
         transcription runs server-side through OpenRouter when configured.

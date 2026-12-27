@@ -178,6 +178,29 @@ All keys are server-side only and must never use a `NEXT_PUBLIC_` prefix.
   `auto_recalc_tdee` (`default false`) to `public.settings`;
   `0004_phase4_down.sql` drops those tables and columns cleanly.
 
+## UI refresh (Hallmark) and light gamification
+
+- **Hallmark redesign (RYA-77):** the dashboard and login screen were rebuilt
+  through the Hallmark v2.0.0 `redesign` flow, app-screen scope, genre
+  `playful`, theme **Hum** (dealt 1/3): paper-and-card surfaces, one pear
+  accent on the daily plate ring, the rounded **Chillax** face, and the same
+  token set in the light and AMOLED dark themes. Tokens live in
+  `src/app/tokens.css`, base rules in `src/app/base.css`, component recipes in
+  `src/app/globals.css` (the Hallmark stamp and waivers sit at the top of that
+  file), and self-hosted fonts in `public/fonts/` (served without a session
+  via `src/proxy.ts` so the login screen can load them). The build log is
+  `.hallmark/log.json`; `sloplint --scope app --genre playful --render`
+  reports `0 FAIL, 0 WARN` (5 waived, 2 answered, 1 dismissed).
+- **Light game layer:** on top of the Phase 4 streak, weekly dots, and
+  7/14/30-day badges, the streak board now shows a level, an XP track, and
+  three **today's goals** (log a meal, reach the protein target, land on the
+  calorie target). XP is derived only from logged data: 10 XP per distinct
+  day logged plus 25 XP per earned badge, and one level per 100 XP
+  (`computeGamification` in `src/lib/gamification.ts`). The calorie goal uses
+  the same frozen-snapshot and `limit`/`surplus` rule as the weekly dots, so
+  levels and goals drop again when entries are deleted. Unit coverage is in
+  `tests/ui-hallmark-gamification.test.mjs`.
+
 ## Database
 
 Schema and down-migrations: `supabase/migrations/0001_phase1_up.sql` /

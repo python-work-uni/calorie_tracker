@@ -28,11 +28,11 @@ export default function LoginForm() {
   }
 
   return (
-    <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 16 }}>
-      <form onSubmit={submit} className="card" style={{ padding: 24, width: "min(360px, 100%)" }}>
-        <h1 style={{ marginTop: 0, fontSize: 22 }}>Calorie Tracker</h1>
-        <p className="muted">Enter your passcode to continue.</p>
-        <label style={{ display: "block", marginTop: 16 }}>
+    <main className="login-shell">
+      <form onSubmit={submit} className="card login-card">
+        <h1 className="login-title">Calorie Tracker</h1>
+        <p className="login-sub">Enter your passcode to continue.</p>
+        <label className="field">
           Passcode
           <input
             type="password"
@@ -40,19 +40,14 @@ export default function LoginForm() {
             onChange={(e) => setPasscode(e.target.value)}
             autoComplete="current-password"
             required
-            style={{ width: "100%", marginTop: 6, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" }}
           />
         </label>
         {error ? (
-          <p role="alert" style={{ color: "#cf222e" }}>
+          <p role="alert" className="form-error">
             {error}
           </p>
         ) : null}
-        <button
-          type="submit"
-          disabled={busy}
-          style={{ marginTop: 16, width: "100%", padding: "12px", borderRadius: 999, border: 0, background: "#2da44e", color: "#fff", fontWeight: 600 }}
-        >
+        <button type="submit" disabled={busy} className="btn btn-primary btn-block">
           {busy ? "Signing in…" : "Sign in"}
         </button>
       </form>

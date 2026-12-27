@@ -1,0 +1,51 @@
+[
+ {
+  "date": "2026-12-27",
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "genre": "playful",
+  "theme": "Hum",
+  "deal": "1/3 · seed personal-calorie-macro-tracker-87f3·28cc2b7f·2026-12-27·r0",
+  "axes": "light/rounded-sans/chromatic-yellow",
+  "posture": "full-palette",
+  "surface": "absolute (AMOLED dark paper)",
+  "hero": "none (app screen): the pear daily plate ring and streak board share the first screen",
+  "nav": "sticky paper top bar, wordmark and log out, calendar strip under it",
+  "footer": "none (app screen): the composer dock stays fixed at the bottom",
+  "imagery": "none: figures and the product log carry the screen; no photographs or invented metrics",
+  "photos": [],
+  "entry": "pear plate ring, streak board and today's goals over a pinned capture dock",
+  "fingerprint": "personal-calorie-macro-tracker-87f3·28cc2b7f·2026-12-27·r0",
+  "sections": [
+   "top bar",
+   "day navigation strip",
+   "calorie plate hero (pear field) beside streak and level board with weekly dots and today's goals",
+   "entries and trends column",
+   "manual entry, TDEE calculator and settings column",
+   "fixed capture dock"
+  ],
+  "signature": "the pear daily plate ring beside the streak board, both filled only by this log",
+  "states": [
+   "loading",
+   "empty",
+   "error",
+   "full",
+   "AMOLED dark theme"
+  ],
+  "waived": [
+   "23: posture full-palette, the one Hum pear field is the hero plate; 36.5% of the 1280x800 fold"
+  ],
+  "answered": [
+   "F4: one primary recipe .btn-primary",
+   "F7: pill radius on segmented date control and three thin progress tracks"
+  ],
+  "dismissed": [
+   "23: declared full-palette posture, .hero-panel is the theme's one declared pear shell"
+  ],
+  "prompt": "use the hallmark skill from https://www.usehallmark.com/ , install it with npx skills add nutlope/hallmark -g if not installed already and then use it to improve the UI and gamify it a little (RYA-77, Calorie Tracker PWA)",
+  "sweep": "sloplint --scope app --genre playful --render: 0 FAIL, 0 WARN, 5 WAIVED, 2 ANSWERED, 1 DISMISSED",
+  "tests": "npm run gate PASS (128/128 tests + build); e2e 39/39 PASS"
+ }
+]

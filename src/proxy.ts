@@ -12,6 +12,7 @@ export function proxy(request: NextRequest) {
     pathname === "/login" ||
     pathname.startsWith("/api/auth/") ||
     pathname.startsWith("/_next/") ||
+    pathname.startsWith("/fonts/") ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/icon-192.png" ||
     pathname === "/icon-512.png" ||

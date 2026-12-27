@@ -22,12 +22,30 @@ export interface MilestoneBadge {
   progress: number;
 }
 
+export interface DailyQuest {
+  id: "log" | "protein" | "calories";
+  label: string;
+  done: boolean;
+}
+
 export interface GamificationSummary {
   currentStreak: number;
   longestStreak: number;
   weeklyDots: WeeklyDot[];
   badges: MilestoneBadge[];
+  // Light game layer added for the Hallmark UI pass (RYA-77). Every value is
+  // derived from logged entries, so the level and goals stay honest.
+  daysLogged: number;
+  xp: number;
+  level: number;
+  xpIntoLevel: number;
+  xpForNextLevel: number;
+  todayQuests: DailyQuest[];
 }
+
+export const XP_PER_LOGGED_DAY = 10;
+export const XP_PER_BADGE = 25;
+export const XP_PER_LEVEL = 100;
 
 export function computeGamification(input: {
   entries: FoodEntry[];
@@ -37,11 +55,15 @@ export function computeGamification(input: {
 }): GamificationSummary {
   const { entries, snapshots, currentGoal, todayLocalDate } = input;
   const active = entries.filter((e) => !e.deletedAt);
-  const dayTotals = new Map<string, { kcal: number }>();
+  const dayTotals = new Map<string, { kcal: number; proteinG: number }>();
   for (const entry of active) {
     const existing = dayTotals.get(entry.localDate);
-    if (existing) existing.kcal += entry.kcal;
-    else dayTotals.set(entry.localDate, { kcal: entry.kcal });
+    if (existing) {
+      existing.kcal += entry.kcal;
+      existing.proteinG += entry.proteinG;
+    } else {
+      dayTotals.set(entry.localDate, { kcal: entry.kcal, proteinG: entry.proteinG });
+    }
   }
 
   // U2: current streak ends today, or yesterday if today has no entry yet.
@@ -94,5 +116,44 @@ export function computeGamification(input: {
     progress: Math.min(longestStreak, threshold),
   }));
 
-  return { currentStreak, longestStreak, weeklyDots, badges };
+  // Today's goals use the same entries, snapshot and limit/surplus rule as
+  // the weekly dots; a protein target is met when the day's total reaches it.
+  const todayTotal = dayTotals.get(todayLocalDate);
+  const todaySnapshot = snapshots.find((s) => s.date === todayLocalDate);
+  const todayProteinTarget = todaySnapshot ? todaySnapshot.proteinG : currentGoal.proteinG;
+  const todayDot = weeklyDots.find((d) => d.date === todayLocalDate);
+  const todayQuests: DailyQuest[] = [
+    { id: "log", label: "Log a meal", done: todayTotal !== undefined },
+    {
+      id: "protein",
+      label: "Reach your protein target",
+      done: todayTotal !== undefined && todayProteinTarget > 0 && todayTotal.proteinG >= todayProteinTarget,
+    },
+    {
+      id: "calories",
+      label: "Land on your calorie target",
+      done: todayDot?.status === "hit",
+    },
+  ];
+
+  // XP is 10 per distinct day logged plus 25 per earned milestone badge.
+  // Each level costs 100 XP; level 1 starts at 0 XP.
+  const daysLogged = dayTotals.size;
+  const earnedBadges = badges.filter((b) => b.earned).length;
+  const xp = daysLogged * XP_PER_LOGGED_DAY + earnedBadges * XP_PER_BADGE;
+  const level = Math.floor(xp / XP_PER_LEVEL) + 1;
+  const xpIntoLevel = xp % XP_PER_LEVEL;
+
+  return {
+    currentStreak,
+    longestStreak,
+    weeklyDots,
+    badges,
+    daysLogged,
+    xp,
+    level,
+    xpIntoLevel,
+    xpForNextLevel: XP_PER_LEVEL,
+    todayQuests,
+  };
 }
