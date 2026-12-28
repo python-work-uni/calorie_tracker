@@ -2,11 +2,13 @@
 
 ## Current phase
 
-**Phase 11 — Daily gym cardio tracking (Technogym bike & treadmill), planned
-2026-12-28:** from `SPEC.md` P11-AC-1..P11-AC-7 and `ANSWERS.md` Q-021
-(RYA-88). The phase is fully planned below (`P11-T1`–`P11-T5`) with exact
-validation commands; awaiting Board approval at the Zone 1 gate before Zone 2
-execution on `factory/phase-11-gym-cardio`. No implementation has started.
+**Phase 11 — Daily gym cardio tracking (Technogym bike & treadmill),
+planned 2026-12-28 and completed:** from `SPEC.md` P11-AC-1..P11-AC-7 and
+`ANSWERS.md` Q-021 (RYA-88). Verified `PASS` at commit `79fa77a`
+(2026-12-28; report `.pipeline/verify-79fa77a.md`; 1 non-blocking advisory
+F-1). `P11-T1`–`P11-T5` are marked complete below from that verified
+evidence; deferred manual checks `P11-MV-1..P11-MV-3` remain user-executed
+and are never recorded as passed.
 
 **Phase 6–10 — Speed and UX feedback program** was planned 2026-12-23 and
 completed: all five phases verified `PASS` (Phase 6 `338d5f5`, Phase 7
@@ -70,9 +72,9 @@ criteria and required validation pass.
    deferred `P11-MV-1..P11-MV-3` remain user-executed and never recorded as
    passed.
 
-## Phase 11 tasks (planned 2026-12-28)
+## Phase 11 tasks (planned 2026-12-28; completed 2026-12-28)
 
-- [ ] **P11-T1 Cardio calorie engine and presets**
+- [x] **P11-T1 Cardio calorie engine and presets**
   - Scope: create pure `src/lib/cardio.ts` exporting `calculateCardioKcal`,
     `resolveCardioPresets`, `DEFAULT_CARDIO_AGE_YEARS = 22`,
     `DEFAULT_CARDIO_WEIGHT_KG = 85`, plus shared `CardioMachine`,
@@ -90,7 +92,7 @@ criteria and required validation pass.
     Technogym readout comparison is deferred.
   - Dependencies or blockers: none.
 
-- [ ] **P11-T2 Cardio persistence, migration 0005 and guard updates**
+- [x] **P11-T2 Cardio persistence, migration 0005 and guard updates**
   - Scope: add `CardioSession`/`CardioSessionInput` types (persistence/store
     exports), `PersistenceBackend` methods `listCardioSessions`,
     `listAllCardioSessions`, `createCardioSession`, `updateCardioSession`,
@@ -114,7 +116,7 @@ criteria and required validation pass.
   - Dependencies or blockers: none (P11-T1 contract types can be defined
     alongside).
 
-- [ ] **P11-T3 Day view cardio data and server actions**
+- [x] **P11-T3 Day view cardio data and server actions**
   - Scope: extend `DayView` with `cardioSessions` and `cardioKcalTotal`;
     `loadDashboardData` reads viewed-date sessions once in parallel (guard
     missing method on legacy fake backends → empty, zero extra calls) and
@@ -136,7 +138,7 @@ criteria and required validation pass.
   - Dependencies or blockers: P11-T2 persistence methods (same branch; can be
     developed after acceptance red tests are committed).
 
-- [ ] **P11-T4 Gym cardio card UI, live estimate, edit/delete and hero
+- [x] **P11-T4 Gym cardio card UI, live estimate, edit/delete and hero
     Burned/Net**
   - Scope: add the collapsible **Gym cardio** card (e.g.
     `src/app/GymCardioSection.tsx` + body) directly below `EntriesSection` in
@@ -165,7 +167,7 @@ criteria and required validation pass.
     (deferred, user-executed; never recorded as passed here).
   - Dependencies or blockers: P11-T3 actions/data shape.
 
-- [ ] **P11-T5 Export, documentation and final validation evidence**
+- [x] **P11-T5 Export, documentation and final validation evidence**
   - Scope: extend `JsonExportInput`/`buildJsonExport` with optional
     `cardioSessions` (default `[]`, chronological, keeps `schemaVersion: 1`
     and secret exclusions); extend `buildCsvExport(entries,
@@ -432,6 +434,45 @@ turned green without modifying any acceptance test.
   `P11-MV-2` (physical S26 Plus / Firefox Android UI) and `P11-MV-3`
   (optional Technogym readout comparison) remain deferred and
   user-executed; they are never recorded as passed in this run.
+
+### Phase 11 verification evidence (2026-12-28, `/verify`)
+
+Independent Verifier grade of exact HEAD `79fa77a` on
+`factory/phase-11-gym-cardio` (report `.pipeline/verify-79fa77a.md`):
+**VERDICT: PASS | SHA: 79fa77a | OPEN_FINDINGS: 1** (1 advisory,
+non-blocking). Commit chain: `main` `5bbd493` → plan `3dc4cea` → red
+acceptance tests `236f186` → implementation `79fa77a`.
+
+- **Criteria:** `P11-AC-1..P11-AC-7` all graded **PASS** with file/line and
+  command evidence; acceptance tests unchanged between `236f186` and
+  `79fa77a`; global AC-1..AC-35 and earlier phase behavior preserved.
+- **Scope checks:** `0005_phase11_up/down.sql` touch only
+  `public.cardio_sessions`; the six prior-phase migration allowlists were
+  extended only for the `0005` pair (plus a non-weakening dependency
+  assertion in `tests/phase5-store-postgrest.test.mjs`); runtime
+  dependencies remain exactly `barcode-detector`, `next`, `react`,
+  `react-dom`; no push/PR/merge/deploy.
+- **Independent commands at `79fa77a`:**
+  - `node --test tests/phase11-*.test.mjs` — PASS, 27/27.
+  - `npm run gate` — PASS (lint, `tsc --noEmit`, 185/185 node tests,
+    production `next build`).
+  - `npm run test:e2e` — PASS on full rerun, 82/82 incl. 8/8 `phase11`.
+    First full run had 1 transient `[phase10]` lazy-mount rerender count
+    failure (Finding F-1, advisory): isolated `phase10` 5/5 PASS and full
+    rerun 82/82 PASS; not reproducible.
+  - `npm run audit:secrets` — PASS (208 files scanned incl. `.next/static`).
+  - `npm run test:perf` — PASS, all approved U5 budgets met offline on the
+    production build.
+- **TASKS/ROADMAP completion:** `P11-T1`–`P11-T5` and
+  `ROADMAP.md` Phase 11 are marked complete from this verified `PASS`
+  evidence, in a docs-only commit on top of `79fa77a` (code/test HEAD
+  remains `79fa77a`).
+- **Advisory F-1:** follow-up hardening option only (wait for lazy
+  `EntriesSection` mount before the Phase 10 rerender coverage reset) if
+  the transient Phase 10 e2e failure recurs; no Phase 11 action required.
+- **Deferred never claimed passed:** `P11-MV-1` live Supabase
+  apply/rollback + export check, `P11-MV-2` physical S26 Plus / Firefox
+  Android check, `P11-MV-3` optional Technogym readout comparison.
 
 ## Program decisions and assumptions (2026-12-23)
 

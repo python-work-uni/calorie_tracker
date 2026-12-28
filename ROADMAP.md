@@ -540,12 +540,16 @@ and Settings are isolated from unrelated state.
   full `npm run gate` + `test:e2e` + `audit:secrets` + `test:perf` and
   production smoke.
 
-## Phase 11: Daily gym cardio tracking (Technogym bike & treadmill) [PLANNED]
+## Phase 11: Daily gym cardio tracking (Technogym bike & treadmill) [DONE]
 
-Status: **Planned** 2026-12-28 from `SPEC.md` P11-AC-1..P11-AC-7 and
-`ANSWERS.md` Q-021 (RYA-88); awaiting Board approval at the Zone 1 gate.
-Phase branch `factory/phase-11-gym-cardio` (cut from `main` `5bbd493`, with
-this planning-docs commit on top; local only, not pushed).
+Status: **Completed** — verified `PASS` at commit `79fa77a` (2026-12-28;
+verification report: `.pipeline/verify-79fa77a.md`; 1 non-blocking advisory
+F-1 on a transient Phase 10 e2e lazy-mount rerun, green on isolated run and
+full rerun). Verified P11-AC-1..P11-AC-7; P11-T1–P11-T5 implemented and
+marked complete in `TASKS.md` from that verified evidence. Phase branch
+`factory/phase-11-gym-cardio` (cut from `main` `5bbd493`, local only, not
+pushed). Deferred user-executed manual/live/device checks `P11-MV-1..3`
+remain not recorded as passed.
 
 ### Outcome
 
