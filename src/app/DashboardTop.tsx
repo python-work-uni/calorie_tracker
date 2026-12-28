@@ -47,11 +47,13 @@ export default function DashboardTop({
   date,
   target,
   totals,
+  cardioKcalTotal,
   onNavigate,
 }: {
   date: string;
   target: DayView["target"];
   totals: { kcal: number; proteinG: number; carbsG: number; fatG: number };
+  cardioKcalTotal: number;
   onNavigate: (date: string) => void;
 }) {
   const percent = target.kcal > 0 ? (totals.kcal / target.kcal) * 100 : 0;
@@ -134,6 +136,12 @@ export default function DashboardTop({
             </div>
           </div>
         </div>
+        {cardioKcalTotal > 0 ? (
+          <div className="hero-cardio">
+            <span>Burned: {r0(cardioKcalTotal)} kcal</span>
+            <span>Net: {r0(totals.kcal - cardioKcalTotal)} kcal</span>
+          </div>
+        ) : null}
       </section>
     </>
   );

@@ -304,6 +304,8 @@ test("P8-AC-5/P8-T3: no runtime dependency or SQL migration is added and validat
       "0003_phase3_up.sql",
       "0004_phase4_down.sql",
       "0004_phase4_up.sql",
+      "0005_phase11_down.sql",
+      "0005_phase11_up.sql",
     ],
     "Phase 8 must not add SQL migrations; range filters use existing local_date columns (P8-AC-5 / program decision 5)",
   );

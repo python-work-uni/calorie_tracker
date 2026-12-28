@@ -358,6 +358,81 @@ HEAD as `test(acceptance): red tests for Phase 11 (expected failing)`:
   names `0005_phase11_down.sql` dropping only `cardio_sessions` and app
   revert/previous-deployment promotion.
 
+### Phase 11 implementation validation (2026-12-28, `/implement`)
+
+Implemented `P11-T1`..`P11-T5` on `factory/phase-11-gym-cardio` above the
+accepted red test commit `236f186`; all red Phase 11 acceptance tests were
+turned green without modifying any acceptance test.
+
+- **P11-AC-1 (cardio engine):** `src/lib/cardio.ts` adds pure
+  `calculateCardioKcal` (ACSM walking treadmill equation with
+  `tan(incline)` grade and optional distance override; Technogym bike
+  level-MET `3.0 + 0.375 × (level − 1)` with clamped cadence factor),
+  `resolveCardioPresets`, and 22 years / 85 kg defaults; age validated and
+  stored but not used in formulas. Covered by `tests/phase11-cardio.test.mjs`.
+- **P11-AC-2 (persistence + 0005 migration):** `CardioSession` CRUD in the
+  memory backend and PostgREST adapter (`src/lib/persistence.ts`),
+  re-exported from `src/lib/store.ts` with server-computed kcal, validation
+  and chronological ordering; `supabase/migrations/0005_phase11_up.sql` /
+  `0005_phase11_down.sql` create/drop only `public.cardio_sessions` with the
+  required checks and `(local_date, created_at)` index; the six prior-phase
+  migration allowlist guards list `0001`–`0005` only. Covered by
+  `tests/phase11-persistence.test.mjs`.
+- **P11-AC-3 (day view + actions):** `DayView.cardioSessions` /
+  `cardioKcalTotal` with one guarded `listCardioSessions` read in
+  `loadDashboardData` (legacy backends without it stay green with zero extra
+  calls); session-guarded `logCardioSession`, `editCardioSession`,
+  `deleteCardioSessionAction` in `src/app/actions.ts` return refreshed
+  dashboard snapshots without touching food/targets/settings/gamification.
+  Covered by `tests/phase11-actions.test.mjs`.
+- **P11-AC-4 (Gym cardio card):** `src/app/GymCardioSection.tsx` /
+  `GymCardioBody.tsx` directly below `EntriesSection` with collapsible
+  disclosure, machine chooser, exact labels, session-only age/weight seeded
+  from `settings.tdeeProfile` via `resolveCardioPresets` (else 22/85), live
+  `Estimated burn`, inline `role="alert"` validation, busy/double-submit
+  guard, `aria-live` announcements, chronological rows with edit/cancel/
+  delete, backdating/date navigation, 44px targets, keyboard operability and
+  no horizontal overflow at 360x800/412x915. Covered by
+  `tests/phase11-ui.test.mjs` and `e2e/phase11.spec.ts`.
+- **P11-AC-5 (hero Burned/Net + isolation):** `Dashboard` passes
+  `cardioKcalTotal` through `DashboardTopLazy` to `DashboardTop`; `Burned` /
+  `Net` render only when cardio > 0 (negative Net allowed) in both client and
+  server-rendered initial dashboard; food ring/colors/status/macros, trends,
+  gamification and TDEE stay cardio-free. Covered by
+  `tests/phase11-ui.test.mjs` and `e2e/phase11.spec.ts`.
+- **P11-AC-6 (export + docs):** JSON export keeps `schemaVersion: 1` and adds
+  chronological `cardioSessions`; CSV stays byte-identical to the 12-column
+  format without cardio and appends the exact cardio columns plus
+  chronological `food`/`cardio` rows when cardio exists; `/api/export` loads
+  all sessions via `listAllCardioSessions()` for both formats. README gains
+  the `## Phase 11 daily gym cardio tracking` section and
+  `RELEASE_CHECKLIST.md` gains Phase 11 automated evidence and deferred
+  manual checks. Covered by `tests/phase11-export.test.mjs` and
+  `e2e/phase11.spec.ts`.
+- **P11-AC-7 (evidence/validation):** Playwright project `phase11` wired on
+  port 3111 with `NEXT_DIST_DIR=.next-e2e/phase11`; runtime dependencies
+  remain exactly unchanged (`barcode-detector`, `next`, `react`,
+  `react-dom`); validation scripts unchanged. Covered by
+  `tests/phase11-evidence.test.mjs`.
+- **Commands and results (final tree, 2026-12-28):**
+  - `node --test tests/phase11-*.test.mjs` — 27/27 pass.
+  - `npm run gate` — PASS (lint, typecheck, 185/185 node tests, production
+    build `next build` with route smoke output).
+  - `npm run test:e2e` — PASS (82/82 Playwright tests passed across the
+    `phase1`–`phase11` projects, including 8/8 in `e2e/phase11.spec.ts`).
+  - `npm run audit:secrets` — PASS (`audit:secrets: OK`, 203 files scanned
+    incl. `.next/static`).
+  - `npm run test:perf` — PASS (all approved U5 budgets met offline on the
+    production build).
+- **Rollback:** run `0005_phase11_down.sql` to drop only
+  `public.cardio_sessions` (export first to keep data); app rollback is
+  reverting the Phase 11 commits or promoting the previous Vercel
+  deployment.
+- **Deferred manual checks:** `P11-MV-1` (live Supabase migration/export),
+  `P11-MV-2` (physical S26 Plus / Firefox Android UI) and `P11-MV-3`
+  (optional Technogym readout comparison) remain deferred and
+  user-executed; they are never recorded as passed in this run.
+
 ## Program decisions and assumptions (2026-12-23)
 
 1. **Scope:** implement every recommendation from the 2026-12-23 performance

@@ -1826,3 +1826,93 @@ body {
     border-color: var(--contract-seg-on-border);
   }
 }
+
+/* Phase 11: Gym cardio card (P11-AC-4). All controls keep >=44px targets,
+   keyboard DOM order, and wrap/fit without horizontal overflow at 360px. */
+.gym-cardio-card .btn,
+.gym-cardio-card button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.gym-cardio-card input {
+  min-height: 44px;
+  min-width: 0;
+}
+.gym-cardio-heading {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  min-width: 0;
+  max-width: none;
+}
+.gym-cardio-summary {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.gym-cardio-panel {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  min-width: 0;
+}
+.gym-cardio-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.gym-cardio-fields .field-label {
+  min-width: 0;
+  min-height: 44px;
+  align-content: end;
+}
+.gym-cardio-actions {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.gym-cardio-estimate {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.gym-cardio-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.gym-cardio-row {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+.gym-cardio-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  font-size: var(--text-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gym-cardio-row-actions {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.hero-cardio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

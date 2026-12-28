@@ -13,8 +13,10 @@ import {
 } from "@/lib/auth";
 import {
   applyManualOverride,
+  createCardioSession,
   createEntriesSubmission,
   createEntry,
+  deleteCardioSession,
   deleteFavoriteMeal,
   deletePantryItem,
   deleteWeightCheckIn,
@@ -31,9 +33,12 @@ import {
   saveWeightCheckIn,
   setGoalForDate,
   softDeleteEntry,
+  updateCardioSession,
   updateEntry,
   updateSettings,
   type AiSettings,
+  type CardioSession,
+  type CardioSessionInput,
   type EntryInput,
   type FavoriteMeal,
   type FavoriteMealInput,
@@ -619,6 +624,49 @@ export async function saveAutoRecalcTdee(
   await updateSettings({ autoRecalcTdee: enabled === true });
   const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
   return { settings: snapshot.day.settings, ...snapshot };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 11: daily gym cardio actions (P11-T3, P11-AC-3). Each action is
+// session-guarded, recomputes kcal server-side in the store, persists, and
+// returns the refreshed day+trends snapshot; food/targets/settings/TDEE/
+// gamification are never mutated.
+
+export async function logCardioSession(
+  input: CardioSessionInput,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ session: CardioSession }>> {
+  await requireSession();
+  const session = await createCardioSession(input);
+  const snapshot = await snapshotFor(session.localDate, deviceToday);
+  return { session, ...snapshot };
+}
+
+export async function editCardioSession(
+  id: string,
+  input: CardioSessionInput,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ session: CardioSession | null }>> {
+  await requireSession();
+  const session = await updateCardioSession(id, input);
+  const date =
+    session?.localDate ??
+    (input && typeof input.localDate === "string" && ISO_DATE_RE.test(input.localDate)
+      ? input.localDate
+      : todayLocalDate());
+  const snapshot = await snapshotFor(date, deviceToday);
+  return { session, ...snapshot };
+}
+
+export async function deleteCardioSessionAction(
+  id: string,
+  localDate?: string,
+  deviceToday?: string,
+): Promise<DashboardMutationResult<{ removed: boolean }>> {
+  await requireSession();
+  const removed = await deleteCardioSession(id);
+  const snapshot = await snapshotFor(snapshotDate(localDate), deviceToday);
+  return { removed, ...snapshot };
 }
 
 export async function changePasscode(current: string, next: string): Promise<{ ok: boolean; error?: string }> {

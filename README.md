@@ -211,7 +211,8 @@ Schema and down-migrations: `supabase/migrations/0001_phase1_up.sql` /
 nutrition, default serving grams, optional barcode, checks and barcode index),
 and `0004_phase4_up.sql` / `0004_phase4_down.sql` (creates/drops
 `public.favorite_meals` and `public.weight_checkins` and adds/drops the
-`settings` TDEE auto-recalc columns).
+`settings` TDEE auto-recalc columns), and `0005_phase11_up.sql` /
+`0005_phase11_down.sql` (creates/drops `public.cardio_sessions` only).
 
 ```bash
 npx supabase start        # local stack (requires Docker; Podman may work)
@@ -230,7 +231,8 @@ and is **not** production persistence.
   vars above in the Vercel project, apply the Supabase migrations to the
   hosted project.
 - Rollback: in Vercel, promote the previous deployment; for schema
-  rollback run `0004_phase4_down.sql` (drops `public.favorite_meals`,
+  rollback run `0005_phase11_down.sql` (drops `public.cardio_sessions` only),
+  `0004_phase4_down.sql` (drops `public.favorite_meals`,
   `public.weight_checkins`, and the Phase 4 settings columns only),
   `0003_phase3_down.sql` (drops `public.pantry_items` only),
   `0002_phase2_down.sql` (Phase 2 settings only, other tables unaffected),
@@ -361,6 +363,59 @@ npm run test:perf     # offline production-build performance pass (approved U5 b
   and `e2e/phase10.spec.ts` (project `phase10`, dev port 3110); full evidence
   is recorded in `TASKS.md`. Manual physical-device checks `P10-MV-1`..`P10-MV-4`
   remain user-executed and deferred.
+
+## Phase 11 daily gym cardio tracking (Technogym bike & treadmill)
+
+Phase 11 adds an optional daily gym cardio area. Cardio calories are stored
+separately in `cardio_sessions` and never enter food entries, daily food
+totals, targets/snapshots, the TDEE profile/calculator, streaks, dots,
+badges, XP/quests or 7/30-day food trends.
+
+- **Gym cardio card:** a collapsible **Gym cardio** card sits directly below
+  the entries section with a segmented **Technogym bike** / **Treadmill**
+  chooser, session-only Cardio age / Cardio weight fields seeded from the
+  TDEE profile (`settings.tdeeProfile` via `resolveCardioPresets`) or the
+  defaults 22 years / 85 kg when no valid profile exists, live
+  `Estimated burn: N kcal`, inline validation, chronological session rows
+  with edit-in-place/cancel/delete and date-aware backdating.
+- **Technogym bike model:** resistance level 1–25 maps to
+  `levelMet = 3.0 + 0.375 × (level − 1)`; optional cadence (RPM) clamps a
+  factor to 0.7–1.3 (`cadence / 70`); `MET = levelMet × cadenceFactor` and
+  `kcal = round(MET × 3.5 × weightKg / 200 × durationMin)`.
+- **Treadmill model:** ACSM walking equation with grade
+  `tan(incline degrees)`, speed `v` in m/min from the supplied distance
+  (`distanceKm × 1000 / durationMin`) or speed (`speedKmh × 1000 / 60`),
+  `VO2 = 3.5 + 0.1 × v + 1.8 × v × grade`, and
+  `kcal = round(VO2 × weightKg / 1000 × 5.0 × durationMin)`. Cardio age is
+  validated and stored per session but deliberately does not enter either
+  standard gross equation.
+- **Persistence and migration:** apply `0005_phase11_up.sql` to create
+  `public.cardio_sessions` (with machine/range checks and a
+  `(local_date, created_at)` index); the server recomputes kcal on every
+  write. Rollback: export first, then run `0005_phase11_down.sql` to drop
+  only `public.cardio_sessions`; for the app, revert the Phase 11 commits or
+  promote the previous deployment in Vercel.
+- **Hero Burned / Net:** when the viewed day has cardio above zero the hero
+  shows `Burned: N kcal` and `Net: M kcal` (`food kcal − cardio kcal`,
+  negative Net allowed) in both the server-rendered initial dashboard and
+  the client top section. At zero cardio the existing ring, status, colors
+  and macros are unchanged.
+- **Export:** JSON export keeps `schemaVersion: 1` and always includes a
+  chronological `cardioSessions` array (empty when none). CSV export without
+  cardio is byte-identical to the existing 12-column food format; when
+  cardio exists it appends the columns
+  `record_type,machine,duration_min,age_years,weight_kg,resistance_level,cadence_rpm,incline_deg,speed_kmh,distance_km`
+  and interleaves `food` / `cardio` rows chronologically with RFC-4180
+  escaping. `/api/export` loads all cardio sessions for both formats.
+- **Validation and deferred manual checks:** automated coverage lives in
+  `tests/phase11-cardio.test.mjs`, `tests/phase11-persistence.test.mjs`,
+  `tests/phase11-actions.test.mjs`, `tests/phase11-ui.test.mjs`,
+  `tests/phase11-export.test.mjs`, `tests/phase11-evidence.test.mjs` and
+  `e2e/phase11.spec.ts` (Playwright project `phase11`, port 3111,
+  `NEXT_DIST_DIR=.next-e2e/phase11`). Manual checks `P11-MV-1`..`P11-MV-3`
+  (live Supabase migration/export, physical device UI, optional Technogym
+  readout comparison) remain deferred and user-executed; see `TASKS.md` and
+  `RELEASE_CHECKLIST.md`.
 
 ## Phase status
 

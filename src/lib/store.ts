@@ -12,6 +12,8 @@ import {
 } from "./persistence.ts";
 import type {
   AppSettings,
+  CardioSession,
+  CardioSessionInput,
   EntryInput,
   FavoriteMeal,
   FavoriteMealInput,
@@ -26,6 +28,9 @@ export { getStore };
 export type {
   AiSettings,
   AppSettings,
+  CardioMachine,
+  CardioSession,
+  CardioSessionInput,
   EntryInput,
   FavoriteMeal,
   FavoriteMealInput,
@@ -217,4 +222,27 @@ export async function deleteAllSessionRecords(): Promise<void> {
 
 export async function cleanupExpiredSessionRecords(nowMs: number): Promise<number> {
   return backend().cleanupExpiredSessionRecords(nowMs);
+}
+
+export async function listCardioSessions(localDate: string): Promise<CardioSession[]> {
+  return backend().listCardioSessions(localDate);
+}
+
+export async function listAllCardioSessions(): Promise<CardioSession[]> {
+  return backend().listAllCardioSessions();
+}
+
+export async function createCardioSession(input: CardioSessionInput): Promise<CardioSession> {
+  return backend().createCardioSession(input);
+}
+
+export async function updateCardioSession(
+  id: string,
+  input: CardioSessionInput,
+): Promise<CardioSession | null> {
+  return backend().updateCardioSession(id, input);
+}
+
+export async function deleteCardioSession(id: string): Promise<boolean> {
+  return backend().deleteCardioSession(id);
 }

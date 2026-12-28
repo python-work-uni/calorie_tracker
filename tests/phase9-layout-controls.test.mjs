@@ -291,6 +291,8 @@ test("P9-AC-1/P9-AC-2/P9-AC-4/P9-AC-5/P9-AC-6: disclosure/composer/segmented/hig
       "0003_phase3_up.sql",
       "0004_phase4_down.sql",
       "0004_phase4_up.sql",
+      "0005_phase11_down.sql",
+      "0005_phase11_up.sql",
     ],
     "Phase 9 must not add SQL migrations (P9-AC-6 / program decision 5)",
   );

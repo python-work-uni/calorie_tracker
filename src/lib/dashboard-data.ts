@@ -11,6 +11,7 @@ import { computeGamification, type GamificationSummary } from "./gamification.ts
 import {
   createPersistenceBackend,
   type AppSettings,
+  type CardioSession,
   type FoodEntry,
   type PersistenceBackend,
   type WeightCheckIn,
@@ -41,6 +42,9 @@ export interface DayView {
   aiConfigSummary: ReturnType<typeof resolveAiConfig>;
   // Phase 4 streak, weekly target-hit dots, and milestone badges (AC-32).
   gamification: GamificationSummary;
+  // Phase 11 daily gym cardio sessions for the viewed date (P11-AC-3).
+  cardioSessions: CardioSession[];
+  cardioKcalTotal: number;
 }
 
 export interface TrendsData {
@@ -125,7 +129,12 @@ export async function loadDashboardData(
 
   // Independent reads run concurrently. Each backend operation is issued at
   // most once and its result is reused by day, AI config, trends and
-  // gamification below (P7-AC-2).
+  // gamification below (P7-AC-2). Legacy fake backends without
+  // listCardioSessions are treated as empty with zero extra calls (P11-AC-3).
+  const cardioRead: Promise<CardioSession[]> =
+    typeof backend.listCardioSessions === "function"
+      ? backend.listCardioSessions(localDate)
+      : Promise.resolve([]);
   const [
     settings,
     entries,
@@ -134,6 +143,7 @@ export async function loadDashboardData(
     weightCheckIns,
     currentTarget,
     dailyTotals,
+    cardioSessions,
   ] = await Promise.all([
     backend.getSettings(),
     backend.listEntries(localDate),
@@ -142,7 +152,12 @@ export async function loadDashboardData(
     backend.listWeightCheckIns(),
     backend.currentTarget(),
     backend.listDailyLogTotals(),
+    cardioRead,
   ]);
+  const cardioKcalTotal = cardioSessions.reduce(
+    (sum, session) => sum + session.kcal,
+    0,
+  );
 
   // Gamification weekly dots need snapshots for [today-6, today]. When the
   // anchor range already covers that window (e.g. anchor == today), reuse the
@@ -188,6 +203,8 @@ export async function loadDashboardData(
       currentGoal,
       todayLocalDate,
     }),
+    cardioSessions,
+    cardioKcalTotal,
   };
 
   const trends: TrendsData = {

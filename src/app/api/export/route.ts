@@ -4,6 +4,7 @@ import { SESSION_COOKIE, sessionCookieOptions, validateSession } from "@/lib/aut
 import { buildCsvExport, buildJsonExport } from "@/lib/export";
 import {
   getSettings,
+  listAllCardioSessions,
   listAllEntries,
   listFavoriteMeals,
   listPantryItems,
@@ -40,7 +41,8 @@ export async function GET(request: Request) {
 
   const dateStamp = new Date().toISOString().slice(0, 10);
   if (format === "csv") {
-    const csv = buildCsvExport(await listAllEntries());
+    const cardioSessions = await listAllCardioSessions();
+    const csv = buildCsvExport(await listAllEntries(), cardioSessions);
     const res = new NextResponse(csv, {
       status: 200,
       headers: {
@@ -59,6 +61,7 @@ export async function GET(request: Request) {
     pantryItems: await listPantryItems(),
     favoriteMeals: await listFavoriteMeals(),
     weightCheckIns: await listWeightCheckIns(),
+    cardioSessions: await listAllCardioSessions(),
     settings: (await getSettings()) as unknown as Record<string, unknown>,
   });
   const res = new NextResponse(JSON.stringify(payload), {
