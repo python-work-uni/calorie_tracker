@@ -129,6 +129,8 @@ test("P7-AC-8/P7-T4: no runtime dependency or SQL migration is added and validat
       "0003_phase3_up.sql",
       "0004_phase4_down.sql",
       "0004_phase4_up.sql",
+      "0005_phase11_down.sql",
+      "0005_phase11_up.sql",
     ],
     "Phase 7 must not add SQL migrations (P7-AC-8 / program decision 5)",
   );

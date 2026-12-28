@@ -414,6 +414,8 @@ test("P5-AC-2/P5-T1/U1: resolvePersistenceConfig selects PostgREST only with bot
       "0003_phase3_up.sql",
       "0004_phase4_down.sql",
       "0004_phase4_up.sql",
+      "0005_phase11_down.sql",
+      "0005_phase11_up.sql",
     ],
     "Phase 5 must add no new SQL migrations (existing Phase 1-4 schema only)",
   );
@@ -422,6 +424,16 @@ test("P5-AC-2/P5-T1/U1: resolvePersistenceConfig selects PostgREST only with bot
   assert.ok(
     !("@supabase/supabase-js" in deps),
     "Phase 5 persistence adapter must stay zero-dependency (no @supabase/supabase-js)",
+  );
+  assert.deepEqual(
+    pkg.dependencies,
+    {
+      "barcode-detector": "^3.2.6",
+      next: "^16.5.1",
+      react: "^19.3.1",
+      "react-dom": "^19.3.1",
+    },
+    "Runtime dependencies must remain exactly barcode-detector, next, react, react-dom (Phase 11 / P11-AC-2)",
   );
 });
 

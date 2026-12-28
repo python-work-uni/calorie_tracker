@@ -10,6 +10,14 @@
 import { randomUUID } from "node:crypto";
 import { shiftLocalDate, type TargetSnapshot } from "./dates.ts";
 import type { GoalSelection, TdeeProfile } from "./tdee.ts";
+import {
+  calculateCardioKcal,
+  type CardioMachine,
+  type CardioSession,
+  type CardioSessionInput,
+} from "./cardio.ts";
+
+export type { CardioMachine, CardioSession, CardioSessionInput } from "./cardio.ts";
 
 export interface FoodEntry {
   id: string;
@@ -203,6 +211,14 @@ export interface PersistenceBackend {
   deleteSessionRecord(tokenHash: string): Promise<boolean>;
   deleteAllSessionRecords(): Promise<void>;
   cleanupExpiredSessionRecords(nowMs: number): Promise<number>;
+  listCardioSessions(localDate: string): Promise<CardioSession[]>;
+  listAllCardioSessions(): Promise<CardioSession[]>;
+  createCardioSession(input: CardioSessionInput): Promise<CardioSession>;
+  updateCardioSession(
+    id: string,
+    input: CardioSessionInput,
+  ): Promise<CardioSession | null>;
+  deleteCardioSession(id: string): Promise<boolean>;
 }
 
 export interface PersistenceConfig {
@@ -239,6 +255,7 @@ interface StoreShape {
   pantryItems: PantryItem[];
   favoriteMeals: FavoriteMeal[];
   weightCheckIns: WeightCheckIn[];
+  cardioSessions: CardioSession[];
 }
 
 const globalForStore = globalThis as unknown as { __calorieStore?: StoreShape };
@@ -285,12 +302,14 @@ export function getStore(): StoreShape {
       pantryItems: [],
       favoriteMeals: [],
       weightCheckIns: [],
+      cardioSessions: [],
     };
   }
   const store = globalForStore.__calorieStore;
   if (!Array.isArray(store.pantryItems)) store.pantryItems = [];
   if (!Array.isArray(store.favoriteMeals)) store.favoriteMeals = [];
   if (!Array.isArray(store.weightCheckIns)) store.weightCheckIns = [];
+  if (!Array.isArray(store.cardioSessions)) store.cardioSessions = [];
   return store;
 }
 
@@ -606,6 +625,62 @@ function createMemoryBackend(): PersistenceBackend {
             a.createdAt.localeCompare(b.createdAt),
         );
     },
+    async listCardioSessions(localDate) {
+      return getStore()
+        .cardioSessions.filter((session) => session.localDate === localDate)
+        .sort(sortCardioByCreated)
+        .map((session) => ({ ...session }));
+    },
+    async listAllCardioSessions() {
+      return getStore()
+        .cardioSessions.slice()
+        .sort(sortCardioChronological)
+        .map((session) => ({ ...session }));
+    },
+    async createCardioSession(input) {
+      const norm = normalizeCardioSessionInput(input);
+      const session: CardioSession = {
+        id: newId(),
+        localDate: norm.localDate,
+        createdAt: new Date().toISOString(),
+        machine: norm.machine,
+        durationMin: norm.durationMin,
+        ageYears: norm.ageYears,
+        weightKg: norm.weightKg,
+        kcal: norm.kcal,
+        resistanceLevel: norm.resistanceLevel,
+        cadenceRpm: norm.cadenceRpm,
+        inclineDeg: norm.inclineDeg,
+        speedKmh: norm.speedKmh,
+        distanceKm: norm.distanceKm,
+      };
+      getStore().cardioSessions.push(session);
+      return { ...session };
+    },
+    async updateCardioSession(id, input) {
+      const norm = normalizeCardioSessionInput(input);
+      const store = getStore();
+      const existing = store.cardioSessions.find((session) => session.id === id);
+      if (!existing) return null;
+      existing.machine = norm.machine;
+      existing.durationMin = norm.durationMin;
+      existing.ageYears = norm.ageYears;
+      existing.weightKg = norm.weightKg;
+      existing.kcal = norm.kcal;
+      existing.resistanceLevel = norm.resistanceLevel;
+      existing.cadenceRpm = norm.cadenceRpm;
+      existing.inclineDeg = norm.inclineDeg;
+      existing.speedKmh = norm.speedKmh;
+      existing.distanceKm = norm.distanceKm;
+      return { ...existing };
+    },
+    async deleteCardioSession(id) {
+      const store = getStore();
+      const idx = store.cardioSessions.findIndex((session) => session.id === id);
+      if (idx < 0) return false;
+      store.cardioSessions.splice(idx, 1);
+      return true;
+    },
     async saveSessionRecord(record) {
       getStore().sessions.set(record.tokenHash, {
         tokenHash: record.tokenHash,
@@ -776,6 +851,140 @@ function normalizeWeightInput(input: {
   return { localDate, weightKg: input.weightKg, note };
 }
 
+function cardioPositiveNumber(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`Cardio field "${field}" must be a finite positive number.`);
+  }
+  return value;
+}
+
+function cardioOptionalPositive(value: unknown, field: string): number | null {
+  if (value === null || value === undefined) return null;
+  return cardioPositiveNumber(value, field);
+}
+
+function normalizeCardioSessionInput(input: CardioSessionInput): {
+  localDate: string;
+  machine: CardioMachine;
+  durationMin: number;
+  ageYears: number;
+  weightKg: number;
+  kcal: number;
+  resistanceLevel: number | null;
+  cadenceRpm: number | null;
+  inclineDeg: number | null;
+  speedKmh: number | null;
+  distanceKm: number | null;
+} {
+  if (!input || typeof input !== "object") {
+    throw new Error("Cardio session input must be an object.");
+  }
+  const localDate = typeof input.localDate === "string" ? input.localDate : "";
+  if (!isValidLocalDate(localDate)) {
+    throw new Error("Cardio localDate must be a valid YYYY-MM-DD date.");
+  }
+  const machine = input.machine;
+  if (machine !== "bike" && machine !== "treadmill") {
+    throw new Error('Cardio machine must be "bike" or "treadmill".');
+  }
+  const durationMin = cardioPositiveNumber(input.durationMin, "durationMin");
+  const ageYears = cardioPositiveNumber(input.ageYears, "ageYears");
+  const weightKg = cardioPositiveNumber(input.weightKg, "weightKg");
+
+  if (machine === "bike") {
+    if (
+      (input.inclineDeg !== null && input.inclineDeg !== undefined) ||
+      (input.speedKmh !== null && input.speedKmh !== undefined) ||
+      (input.distanceKm !== null && input.distanceKm !== undefined)
+    ) {
+      throw new Error("Bike cardio sessions cannot include treadmill fields.");
+    }
+    if (typeof input.resistanceLevel !== "number" || !Number.isFinite(input.resistanceLevel)) {
+      throw new Error("Bike resistanceLevel must be an integer between 1 and 25.");
+    }
+    if (
+      !Number.isInteger(input.resistanceLevel) ||
+      input.resistanceLevel < 1 ||
+      input.resistanceLevel > 25
+    ) {
+      throw new Error("Bike resistanceLevel must be an integer between 1 and 25.");
+    }
+    const cadenceRpm = cardioOptionalPositive(input.cadenceRpm, "cadenceRpm");
+    const kcal = calculateCardioKcal({
+      machine: "bike",
+      durationMin,
+      ageYears,
+      weightKg,
+      resistanceLevel: input.resistanceLevel,
+      cadenceRpm,
+    });
+    return {
+      localDate,
+      machine,
+      durationMin,
+      ageYears,
+      weightKg,
+      kcal,
+      resistanceLevel: input.resistanceLevel,
+      cadenceRpm,
+      inclineDeg: null,
+      speedKmh: null,
+      distanceKm: null,
+    };
+  }
+
+  if (
+    (input.resistanceLevel !== null && input.resistanceLevel !== undefined) ||
+    (input.cadenceRpm !== null && input.cadenceRpm !== undefined)
+  ) {
+    throw new Error("Treadmill cardio sessions cannot include bike fields.");
+  }
+  if (typeof input.inclineDeg !== "number" || !Number.isFinite(input.inclineDeg)) {
+    throw new Error("Treadmill inclineDeg must be a finite number between 0 and 15.");
+  }
+  if (input.inclineDeg < 0 || input.inclineDeg > 15) {
+    throw new Error("Treadmill inclineDeg must be between 0 and 15 degrees.");
+  }
+  const speedKmh = cardioPositiveNumber(input.speedKmh, "speedKmh");
+  const distanceKm = cardioOptionalPositive(input.distanceKm, "distanceKm");
+  const kcal = calculateCardioKcal({
+    machine: "treadmill",
+    durationMin,
+    ageYears,
+    weightKg,
+    inclineDeg: input.inclineDeg,
+    speedKmh,
+    distanceKm,
+  });
+  return {
+    localDate,
+    machine,
+    durationMin,
+    ageYears,
+    weightKg,
+    kcal,
+    resistanceLevel: null,
+    cadenceRpm: null,
+    inclineDeg: input.inclineDeg,
+    speedKmh,
+    distanceKm,
+  };
+}
+
+function sortCardioByCreated(a: CardioSession, b: CardioSession): number {
+  return (
+    a.createdAt.localeCompare(b.createdAt) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+function sortCardioChronological(a: CardioSession, b: CardioSession): number {
+  return (
+    a.localDate.localeCompare(b.localDate) ||
+    sortCardioByCreated(a, b)
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Zero-dependency PostgREST fetch backend (P5-AC-2, U1).
 
@@ -787,6 +996,62 @@ function num(value: unknown, fallback = 0): number {
 
 function nullableString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+function rowToCardioSession(row: Record<string, unknown>): CardioSession {
+  const machine: CardioMachine = row.machine === "treadmill" ? "treadmill" : "bike";
+  const nullableNum = (value: unknown): number | null =>
+    value === null || value === undefined ? null : num(value);
+  return {
+    id: String(row.id ?? ""),
+    localDate: String(row.local_date ?? ""),
+    createdAt: String(row.created_at ?? ""),
+    machine,
+    durationMin: num(row.duration_min),
+    ageYears: num(row.age_years),
+    weightKg: num(row.weight_kg),
+    kcal: num(row.kcal),
+    resistanceLevel: nullableNum(row.resistance_level),
+    cadenceRpm: nullableNum(row.cadence_rpm),
+    inclineDeg: nullableNum(row.incline_deg),
+    speedKmh: nullableNum(row.speed_kmh),
+    distanceKm: nullableNum(row.distance_km),
+  };
+}
+
+function cardioSessionToRow(session: CardioSession): Record<string, unknown> {
+  return {
+    id: session.id,
+    local_date: session.localDate,
+    created_at: session.createdAt,
+    machine: session.machine,
+    duration_min: session.durationMin,
+    age_years: session.ageYears,
+    weight_kg: session.weightKg,
+    kcal: session.kcal,
+    resistance_level: session.resistanceLevel,
+    cadence_rpm: session.cadenceRpm,
+    incline_deg: session.inclineDeg,
+    speed_kmh: session.speedKmh,
+    distance_km: session.distanceKm,
+  };
+}
+
+function cardioPatchToRow(
+  norm: ReturnType<typeof normalizeCardioSessionInput>,
+): Record<string, unknown> {
+  return {
+    machine: norm.machine,
+    duration_min: norm.durationMin,
+    age_years: norm.ageYears,
+    weight_kg: norm.weightKg,
+    kcal: norm.kcal,
+    resistance_level: norm.resistanceLevel,
+    cadence_rpm: norm.cadenceRpm,
+    incline_deg: norm.inclineDeg,
+    speed_kmh: norm.speedKmh,
+    distance_km: norm.distanceKm,
+  };
 }
 
 function rowToEntry(row: Record<string, unknown>): FoodEntry {
@@ -1729,6 +1994,65 @@ function createPostgrestBackend({
         prefer: "return=representation",
       });
       return rowsOf(result).length;
+    },
+    async listCardioSessions(localDate) {
+      const result = await request("cardio_sessions", {
+        query: {
+          local_date: `eq.${localDate}`,
+          order: "created_at.asc,id.asc",
+        },
+      });
+      return rowsOf(result).map(rowToCardioSession).sort(sortCardioByCreated);
+    },
+    async listAllCardioSessions() {
+      const result = await request("cardio_sessions", {
+        query: { order: "local_date.asc,created_at.asc,id.asc" },
+      });
+      return rowsOf(result).map(rowToCardioSession).sort(sortCardioChronological);
+    },
+    async createCardioSession(input) {
+      const norm = normalizeCardioSessionInput(input);
+      const session: CardioSession = {
+        id: newId(),
+        localDate: norm.localDate,
+        createdAt: new Date().toISOString(),
+        machine: norm.machine,
+        durationMin: norm.durationMin,
+        ageYears: norm.ageYears,
+        weightKg: norm.weightKg,
+        kcal: norm.kcal,
+        resistanceLevel: norm.resistanceLevel,
+        cadenceRpm: norm.cadenceRpm,
+        inclineDeg: norm.inclineDeg,
+        speedKmh: norm.speedKmh,
+        distanceKm: norm.distanceKm,
+      };
+      const result = await request("cardio_sessions", {
+        method: "POST",
+        body: cardioSessionToRow(session),
+        prefer: "return=representation",
+      });
+      const inserted = rowsOf(result)[0];
+      return inserted ? rowToCardioSession(inserted) : session;
+    },
+    async updateCardioSession(id, input) {
+      const norm = normalizeCardioSessionInput(input);
+      const result = await request("cardio_sessions", {
+        method: "PATCH",
+        query: { id: `eq.${id}` },
+        body: cardioPatchToRow(norm),
+        prefer: "return=representation",
+      });
+      const updated = rowsOf(result)[0];
+      return updated ? rowToCardioSession(updated) : null;
+    },
+    async deleteCardioSession(id) {
+      const result = await request("cardio_sessions", {
+        method: "DELETE",
+        query: { id: `eq.${id}` },
+        prefer: "return=representation",
+      });
+      return rowsOf(result).length > 0;
     },
   };
 }

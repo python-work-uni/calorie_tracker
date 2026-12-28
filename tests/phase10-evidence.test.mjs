@@ -65,6 +65,8 @@ test("P10-AC-5/P10-T4: runtime dependencies, SQL migrations, validation scripts 
       "0003_phase3_up.sql",
       "0004_phase4_down.sql",
       "0004_phase4_up.sql",
+      "0005_phase11_down.sql",
+      "0005_phase11_up.sql",
     ],
     "Phase 10 must not add SQL migrations (P10-AC-5 / program decision 5)",
   );

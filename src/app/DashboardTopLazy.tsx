@@ -12,11 +12,13 @@ export function DashboardTopLazy({
   date,
   target,
   totals,
+  cardioKcalTotal,
   onNavigate,
 }: {
   date: string;
   target: DayView["target"];
   totals: { kcal: number; proteinG: number; carbsG: number; fatG: number };
+  cardioKcalTotal: number;
   onNavigate: (date: string) => void;
 }) {
   const mounted = useSyncExternalStore(
@@ -38,6 +40,8 @@ export function DashboardTopLazy({
         <div className="top-fallback-kcal">
           {r0(totals.kcal)} <span className="top-fallback-target">/ {r0(target.kcal)} kcal</span>
         </div>
+        {cardioKcalTotal > 0 &&
+          `Burned: ${r0(cardioKcalTotal)} kcal · Net: ${r0(totals.kcal - cardioKcalTotal)} kcal`}
         <div>Protein {r1(totals.proteinG)}g / {r1(target.proteinG)}g</div>
         <div>Carbs {r1(totals.carbsG)}g / {r1(target.carbsG)}g</div>
         <div>Fat {r1(totals.fatG)}g / {r1(target.fatG)}g</div>
@@ -53,6 +57,7 @@ export function DashboardTopLazy({
         date={date}
         target={target}
         totals={totals}
+        cardioKcalTotal={cardioKcalTotal}
         onNavigate={onNavigate}
       />
     </Suspense>

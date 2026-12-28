@@ -146,6 +146,49 @@ evidence. Automated offline evidence:
   barcode/composer/voice checks and live/cloud smoke) remain unchecked and are
   never recorded as passed offline.
 
+## Phase 11 automated evidence (daily gym cardio tracking)
+
+Phase 11 adds the Gym cardio card (Technogym bike and treadmill), server-side
+cardio kcal engine, `public.cardio_sessions` persistence with migration
+`0005_phase11_up.sql`, hero Burned/Net, and cardio JSON/CSV export. Automated
+offline evidence:
+
+- `tests/phase11-cardio.test.mjs` — pure `calculateCardioKcal` fixed vectors
+  and validation, `resolveCardioPresets` defaults (22 years / 85 kg).
+- `tests/phase11-persistence.test.mjs` — memory/PostgREST cardio CRUD,
+  ordering, server-computed kcal, `0005_phase11_up.sql` /
+  `0005_phase11_down.sql` schema and prior-phase migration allowlists.
+- `tests/phase11-actions.test.mjs` — session-guarded cardio actions and
+  viewed-date dashboard data without touching food/targets/settings.
+- `tests/phase11-ui.test.mjs` — Gym cardio card DOM/labels/edit/delete,
+  hero Burned/Net rendering and food/gamification/TDEE isolation.
+- `tests/phase11-export.test.mjs` — JSON `cardioSessions`, CSV 12-column
+  compatibility plus appended cardio columns, `/api/export`, README/docs.
+- `tests/phase11-evidence.test.mjs` — Phase 11 test/Playwright wiring,
+  unchanged dependencies, TASKS evidence/manual/rollback integrity.
+- `e2e/phase11.spec.ts` — browser flows at 412x915 and 360x800, backdating,
+  edit/delete, Burned/Net, export and server-rendered reload (Playwright
+  project `phase11`, port 3111, `NEXT_DIST_DIR=.next-e2e/phase11`).
+- Commands: `npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
+  `npm run test:perf`, production build/smoke. Deferred manual checks
+  `P11-MV-1`..`P11-MV-3` below remain unchecked and are never recorded as
+  passed offline.
+
+### P11-MV-1..P11-MV-3 — deferred Phase 11 manual checks
+
+- [ ] **P11-MV-1 live Supabase migration and export check (deferred):** on a
+  provisioned Supabase project apply `0005_phase11_up.sql`, log a bike and a
+  treadmill session from the deployed app, confirm `/api/export?format=json`
+  contains `cardioSessions` and `/api/export?format=csv` includes cardio rows,
+  then run `0005_phase11_down.sql` only after exporting data and confirm it
+  drops only `public.cardio_sessions`.
+- [ ] **P11-MV-2 physical S26 Plus / Firefox Android UI check (deferred):**
+  verify touch targets, keyboard/numeric inputs, live estimate, edit/delete,
+  session list and hero Burned/Net in light and AMOLED dark mode.
+- [ ] **P11-MV-3 optional Technogym readout comparison (deferred):** compare
+  calculated bike/treadmill kcal with Technogym console readings and record
+  deltas if future calibration is wanted (not a Phase 11 pass criterion).
+
 ## Test inventory (phase5)
 
 - `tests/phase5-store-postgrest.test.mjs` — async store API, PostgREST

@@ -19,6 +19,7 @@ import {
 } from "./dashboard-shared";
 import { VoiceRecordingPanel } from "./VoiceRecordingPanel";
 import { FavoritesSection } from "./FavoritesSection";
+import { GymCardioSection } from "./GymCardioSection";
 import { ManualEntryForm } from "./ManualEntryForm";
 
 const PhotoCapturePanel = lazy(() =>
@@ -265,6 +266,9 @@ function BarcodeScannerPanel({
   );
 }
 
+const DAY_LOAD_ERROR_MESSAGE =
+  "Could not load this day. Your entries were not changed — please reload.";
+
 function Spinner() {
   return <span className="spinner" data-spinner aria-hidden="true" />;
 }
@@ -505,7 +509,7 @@ export default function Dashboard({
     } catch {
       if (loadSeqRef.current !== seq || dateRef.current !== d) return;
       setDayLoading(false);
-      setError("Could not load this day. Your entries were not changed — please reload.");
+      setError(DAY_LOAD_ERROR_MESSAGE);
       setStatusMessage("Could not load this day.");
     }
   }, [cache]);
@@ -591,7 +595,7 @@ export default function Dashboard({
       })
       .catch(() => {
         if (!cancelled) {
-          setError("Could not load this day. Your entries were not changed — please reload.");
+          setError(DAY_LOAD_ERROR_MESSAGE);
         }
       })
     );
@@ -765,7 +769,8 @@ export default function Dashboard({
     return <main className="loading-main">{error ?? "Loading…"}</main>;
   }
 
-  const viewDay: DayView = visibleDay ?? { ...day, entries: [] };
+  const viewDay: DayView =
+    visibleDay ?? { ...day, entries: [], cardioSessions: [], cardioKcalTotal: 0 };
   const target = viewDay.target;
 
   return (
@@ -781,6 +786,7 @@ export default function Dashboard({
         date={date}
         target={target}
         totals={totals}
+        cardioKcalTotal={viewDay.cardioKcalTotal}
         onNavigate={navigateToDate}
       />
 
@@ -801,6 +807,16 @@ export default function Dashboard({
         onCorrect={startCorrection}
         onFavoriteSaved={bumpFavorites}
       />
+
+      {/* Phase 11 collapsible Gym cardio card directly below the day's entries */}
+      <Suspense>
+        <GymCardioSection
+          date={date}
+          d={viewDay}
+          onSnapshot={applySnapshot}
+          onAnnounce={announce}
+        />
+      </Suspense>
 
       {/* Collapsible Favorites & Recent panel (P4-T6, AC-11/AC-17/AC-19/AC-22) */}
       <FavoritesSection
