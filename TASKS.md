@@ -232,6 +232,132 @@ Targeted during implementation: `node --test tests/phase11-*.test.mjs` and
   deployed later, promote the previous Vercel deployment per
   `RELEASE_CHECKLIST.md`. No push/merge/deploy occurs without Board approval.
 
+### Phase 11 acceptance contract (2026-12-28)
+
+Contracts adopted at `/acceptance` (amend with SPEC.md together if
+`/implement` or `/verify` disagrees). Red-by-design tests are committed at
+HEAD as `test(acceptance): red tests for Phase 11 (expected failing)`:
+
+- **Test files and commands:** `tests/phase11-cardio.test.mjs` (P11-AC-1),
+  `tests/phase11-persistence.test.mjs` (P11-AC-2),
+  `tests/phase11-actions.test.mjs` (P11-AC-3),
+  `tests/phase11-ui.test.mjs` (P11-AC-4/P11-AC-5 static/render contracts),
+  `tests/phase11-export.test.mjs` (P11-AC-6), `tests/phase11-evidence.test.mjs`
+  (P11-AC-7), and `e2e/phase11.spec.ts` under Playwright project `phase11`
+  (webServer port `3111`, `NEXT_DIST_DIR=.next-e2e/phase11`, baseURL
+  `http://localhost:3111`). Targeted: `node --test tests/phase11-*.test.mjs`
+  and `npx playwright test --project=phase11`; full gate commands remain in
+  `### Phase 11 validation commands`.
+- **Cardio engine (P11-AC-1):** `src/lib/cardio.ts` exports
+  `calculateCardioKcal`, `resolveCardioPresets`,
+  `DEFAULT_CARDIO_AGE_YEARS = 22`, `DEFAULT_CARDIO_WEIGHT_KG = 85` and the
+  shared types (`CardioMachine`, `CardioInput`, `CardioSessionInput`).
+  `calculateCardioKcal` requires finite numeric values at runtime (strings and
+  NaN/Infinity reject, not coerce), requires integer bike
+  `resistanceLevel` 1–25, rejects zero/negative/NaN/Infinity optional
+  `cadenceRpm`/`distanceKm` when supplied, and treats `null`/`undefined`
+  optional fields as omitted. Fixed vectors and age independence are exactly
+  those in SPEC P11-AC-1; `resolveCardioPresets` accepts `null`/`undefined`
+  and resolves each field independently.
+- **Persistence/migration (P11-AC-2):** `CardioSession` has exactly
+  `{ id, localDate, createdAt, machine, durationMin, ageYears, weightKg, kcal,
+  resistanceLevel, cadenceRpm, inclineDeg, speedKmh, distanceKm }`;
+  `CardioSessionInput` adds `localDate` to the machine fields. Memory and
+  PostgREST create/update ignore caller-supplied `kcal` and compute via
+  `calculateCardioKcal`; bike inputs with non-null treadmill fields and
+  treadmill inputs with non-null bike fields reject; valid sessions store null
+  for irrelevant machine fields. PostgREST create POSTs snake_case columns
+  (including `id`/`created_at`) to `cardio_sessions`, PATCH targets
+  `id=eq.<id>` with recomputed kcal and never changes `local_date`/`created_at`,
+  DELETE returns true iff a row matched, and `updateCardioSession` returns
+  `null` when missing. `listCardioSessions(localDate)` orders by `createdAt`
+  then `id`; `listAllCardioSessions()` orders by `localDate`, `createdAt`,
+  `id`. The six migration allowlist guards list `0001`–`0005` only and keep
+  all other assertions (dependencies unchanged). `src/lib/store.ts` exports
+  the wrappers and type names `CardioSession`/`CardioSessionInput`.
+- **Day view/actions (P11-AC-3):** `loadDashboardData` calls
+  `backend.listCardioSessions(localDate)` at most once when the method exists
+  and returns `[]`/`0` without extra calls when it is absent;
+  `loadTrendsData` never calls it. Actions are exported as
+  `logCardioSession(input, deviceToday?)`,
+  `editCardioSession(id, input, deviceToday?)`,
+  `deleteCardioSessionAction(id, localDate?, deviceToday?)`, each with
+  `await requireSession()` before store/snapshot access, returning
+  `Promise<DashboardMutationResult<...>>`, calling existing `snapshotFor`/
+  `loadDashboardData` for the refreshed snapshot and never calling
+  food/target/settings/TDEE/gamification mutators.
+- **Gym cardio UI DOM/text contract (P11-AC-4):** Create
+  `src/app/GymCardioSection.tsx` exporting `GymCardioSection` (body may be a
+  sibling module); `Dashboard.tsx` renders `<GymCardioSection date={date}
+  ... onSnapshot={applySnapshot} onAnnounce={announce} />` directly between
+  `<EntriesSectionLazy>` and `<FavoritesSection>`. The card is a `<section>`
+  whose heading disclosure button has `aria-expanded`,
+  `aria-controls="gym-cardio-panel"` and text including `Gym cardio`; the
+  panel element has `id="gym-cardio-panel"` and is hidden/absent when
+  collapsed. The always-visible header/summary (visible while collapsed)
+  contains `<N> session`/`<N> sessions` and the viewed date's total
+  `<total> kcal`. Inside the panel: machine chooser buttons with accessible
+  names exactly `Technogym bike` and `Treadmill` using segmented
+  `aria-pressed` (bike default); exact labels `Cardio age (years)`,
+  `Cardio weight (kg)`, `Duration (minutes)`, `Resistance level (1–25)`,
+  `Cadence (RPM, optional)`, `Incline (degrees)`, `Speed (km/h)`,
+  `Distance (km, optional)`; valid input shows `Estimated burn: N kcal`
+  computed via `calculateCardioKcal` with no network call; invalid/incomplete
+  input renders a non-empty inline `role="alert"` inside the panel and
+  disables the `Log session` button; while submitting the button is disabled
+  (double-click sends one request) and shows a busy/`aria-busy` state;
+  successful add/edit/delete/errors are announced through the existing
+  polite `aria-live` region with messages containing
+  `Gym cardio session logged.`, `Gym cardio session updated.`,
+  `Gym cardio session deleted.`; saved sessions are `<li>` items in
+  chronological order containing the machine label, `<duration> min`, the
+  numeric settings (`level`, `cadence` RPM, `incline`° / `speed` km/h /
+  `distance` km), stored age and weight values, `<kcal> kcal` and an HH:MM
+  time, with `Edit`, `Save changes`, `Cancel` and `Delete` buttons; edit mode
+  loads the session's stored values, saves the same session (count unchanged)
+  and recomputes kcal; presets seed from `settings.tdeeProfile` via
+  `resolveCardioPresets` else 22/85, form re-seeds after add/date change,
+  session edits never mutate `settings.tdeeProfile`, and all controls are
+  keyboard operable with effective >=44x44px targets and no horizontal
+  overflow at 412x915/360x800.
+- **Hero/food isolation (P11-AC-5):** `Dashboard.tsx` passes
+  `viewDay.cardioKcalTotal` through `<DashboardTopLazy cardioKcalTotal=...>`
+  to `<DashboardTop cardioKcalTotal=...>`; both DashboardTop and the
+  DashboardTopLazy server-rendered fallback show `Burned: N kcal` and
+  `Net: M kcal` (formatted with `r0`, `M = totals.kcal - cardioKcalTotal`,
+  negative allowed) only when `cardioKcalTotal > 0`, leaving existing
+  ring/status/macro markup unchanged when 0. `trends.ts`/`gamification.ts`/
+  `tdee.ts` and the TDEE/history components remain cardio-free.
+- **Export/docs (P11-AC-6):** JSON export always has `cardioSessions`
+  (default `[]`, sorted by `localDate` then `createdAt`, stored fields intact,
+  `schemaVersion: 1`, units and secret exclusions unchanged). CSV without
+  cardio is byte-identical to the 12-column format; with cardio the header
+  appends exactly `record_type,machine,duration_min,age_years,weight_kg,
+  resistance_level,cadence_rpm,incline_deg,speed_kmh,distance_km`. Food rows
+  append `food` + 9 empty cells. Cardio rows map base columns as
+  `local_date=session.localDate`, `created_at=session.createdAt`,
+  `group_id=""`, `name="Cardio: Technogym bike"`/`"Cardio: treadmill"`,
+  `kcal=session.kcal`, blank protein/carbs/fat/grams/quantity/unit/
+  assumption_note, then `record_type=cardio`, `machine=bike|treadmill`, and
+  the stored numeric/null values in the appended columns; combined rows are
+  ordered by `local_date` then `created_at` with RFC-4180 escaping.
+  `/api/export` calls `listAllCardioSessions()` once/for both formats, passes
+  `cardioSessions` to `buildJsonExport` and the sessions array as the second
+  argument to `buildCsvExport`, and keeps session validation,
+  attachment/no-store headers and secret exclusions. README adds a
+  `## Phase 11 ...` section covering models/formulas, presets, 0005
+  apply/rollback, Burned/Net and CSV/JSON behavior; `RELEASE_CHECKLIST.md`
+  references all six `tests/phase11-*.test.mjs` files, `e2e/phase11.spec.ts`
+  and the 0005/P11-MV-1 migration manual check.
+- **Evidence/manual checks (P11-AC-7):** Implementer adds
+  `### Phase 11 implementation validation` to `TASKS.md` with P11-AC-1..7,
+  `npm run gate`, `npm run test:e2e`, `npm run audit:secrets`,
+  `npm run test:perf`, production build/smoke, unchanged dependencies,
+  README/RELEASE_CHECKLIST updates and rollback notes; `P11-MV-1..P11-MV-3`
+  remain deferred/user-executed and are never marked passed. Rollback section
+  names `0005_phase11_down.sql` dropping only `cardio_sessions` and app
+  revert/previous-deployment promotion.
+
 ## Program decisions and assumptions (2026-12-23)
 
 1. **Scope:** implement every recommendation from the 2026-12-23 performance
