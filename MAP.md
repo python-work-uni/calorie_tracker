@@ -6,7 +6,7 @@ See [SPEC.md](SPEC.md#destination).
 
 ## Frontier
 
-None. All precise questions were resolved on 2026-12-15; the remaining fog below is carried into `/plan` as planning work (spikes, test sets, and budgets), not as /spec decisions.
+None for Phase 11 (RYA-88): all product questions were resolved in Q-021 on 2026-12-28 (interaction `0e69cba2-1afb-4de3-9198-d1c55ad22564`). Earlier Phase 1 precise questions were resolved on 2026-12-15; remaining fog below is carried into `/plan` as planning work (spikes, test sets, and budgets), not as /spec decisions.
 
 ## Blocked
 
@@ -19,6 +19,7 @@ None. The authentication mechanism question was blocked on the destination/stack
 - Barcode decoder library selection and camera performance on Firefox Android (frame-rate, low-light, damaged barcodes) once the stack is chosen.
 - Usage guardrails: photo size/count limits, AI/search rate limits or spend caps for the authorized user, and timeout budgets for each input path.
 - PWA installability specifics per browser (Firefox Android vs Chrome/Brave manifest and display behaviour) to verify during planning.
+- Phase 11 (RYA-88) optional Technogym readout calibration: the Board can supply machine settings → kcal readings for both machines later to refine the standard gross formulas; Phase 11 ships the approved standard formulas (P11-AC-1) without blocking on calibration.
 
 ## Completed
 
@@ -42,3 +43,4 @@ None. The authentication mechanism question was blocked on the destination/stack
 - [x] [Bulking overage indicator behaviour](ANSWERS.md#q-018-bulking-overage-indicator-behaviour) (`Q-018`) - No red above 100% on Bulking goals; neutral/green with explicit overage amount.
 - [x] [AI and search failure behaviour](ANSWERS.md#q-019-ai-and-search-failure-behaviour) (`Q-019`) - Never auto-save or lose input: retry once on fallback, flag unreadable fields, manual entry for missing values, AI-only fallthrough with note.
 - [x] [Authentication and session mechanism](ANSWERS.md#q-020-authentication-and-session-mechanism) (`Q-020`) - Custom passcode session (salted hash, hashed server-side tokens, 180-day HttpOnly Secure SameSite=Lax cookie), not Supabase Auth.
+- [x] [Daily gym cardio tracking (Technogym bike & treadmill)](ANSWERS.md#q-021-daily-gym-cardio-tracking-technogym-bike--treadmill) (`Q-021`) - Dedicated Gym cardio card below entries; bike level 1–25 + optional RPM, treadmill 0–15° incline + km/h + optional km; duration required; editable TDEE-seeded age/weight presets (default 22/85); standard gross ACSM/MET formulas; separate cardio + hero Burned/Net with food goal/streaks/gamification unchanged; multiple sessions/day; backdating + CSV/JSON export; migration 0005.

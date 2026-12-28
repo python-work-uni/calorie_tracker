@@ -17,6 +17,12 @@ confirmed destination ready to be turned into an implementation plan by
 defaults were confirmed on 2026-12-15 (see `ANSWERS.md` Q-015 to Q-020);
 remaining fog in `MAP.md` is carried into `/plan`.
 
+Phase 11 (RYA-88, 2026-12-28) extends the same dashboard with a daily gym
+cardio area for Technogym cycling and treadmill sessions: gross calorie
+estimates from entered machine settings, editable age/weight presets, daily
+Burned/Net figures, backdating, and CSV/JSON export, while leaving food
+totals, targets, streaks and gamification unchanged.
+
 ## Acceptance criteria
 
 1. **AC-1:** The app installs to the S26 Plus home screen as a PWA, opens
@@ -1139,6 +1145,191 @@ acceptance contract (2026-12-24)"):
    `P10-MV-1..P10-MV-4` are listed in `TASKS.md` under `Phase 10 manual
    validation` and are never recorded as passed.
 
+### Phase 11 acceptance criteria (planned 2026-12-28 at `/spec` + `/plan`)
+
+Global AC-1 to AC-35 above are unchanged. Phase 11 (RYA-88, `P11-T1` to
+`P11-T5` in `TASKS.md`; decisions recorded in `ANSWERS.md` Q-021 on
+2026-12-28) adds daily gym cardio tracking and is refined to the following
+checkable criteria, encoded as red-by-design tests in
+`tests/phase11-*.test.mjs` and `e2e/phase11.spec.ts` (criterion-to-test
+mapping and contracts in `TASKS.md`):
+
+1. **P11-AC-1 (Cardio calorie engine and presets; P11-T1):** A pure module
+   `src/lib/cardio.ts` exports `calculateCardioKcal`,
+   `resolveCardioPresets`, `DEFAULT_CARDIO_AGE_YEARS = 22`, and
+   `DEFAULT_CARDIO_WEIGHT_KG = 85`. `calculateCardioKcal(input)` validates
+   the machine-specific inputs and returns gross kcal rounded to the nearest
+   whole integer (`Math.round`); invalid or missing required inputs throw an
+   `Error` (never return `NaN`, negative, or `Infinity`). Required shared
+   inputs: `machine` (`"bike"` | `"treadmill"`), finite positive
+   `durationMin`, finite positive `ageYears`, finite positive `weightKg`.
+   - **Treadmill (fast-walk ACSM walking equation):** requires finite
+     `inclineDeg` in `[0, 15]` (degrees) and finite `speedKmh > 0`; optional
+     `distanceKm` must be finite `> 0`. Let
+     `grade = Math.tan(inclineDeg * Math.PI / 180)` and
+     `v = distanceKm != null ? distanceKm * 1000 / durationMin : speedKmh * 1000 / 60`
+     (m/min; entering distance uses distance-derived average speed).
+     `VO2 = 3.5 + 0.1 * v + 1.8 * v * grade` mL/kg/min and
+     `kcal = Math.round((VO2 * weightKg / 1000) * 5.0 * durationMin)` (gross,
+     5 kcal per litre O2). Reference vectors at 85 kg, 30 min:
+     5° / 4.8 km/h → 307 kcal; 0° / 4.8 km/h → 147 kcal; 5° / 4.8 km/h with
+     `distanceKm = 2.2` → 285 kcal.
+   - **Technogym bike (MET/level-based model):** requires integer
+     `resistanceLevel` in `[1, 25]`; optional `cadenceRpm` must be finite
+     `> 0`. Let `levelMet = 3.0 + 0.375 * (resistanceLevel - 1)` and
+     `cadenceFactor = cadenceRpm == null ? 1 : Math.min(1.3, Math.max(0.7, cadenceRpm / 70))`;
+     `MET = levelMet * cadenceFactor` and
+     `kcal = Math.round(MET * 3.5 * weightKg / 200 * durationMin)` (gross).
+     Reference vectors at 85 kg, 30 min: level 12, no cadence → 318 kcal;
+     level 12, cadence 80 → 363 kcal; level 1 → 134 kcal; level 25 →
+     536 kcal.
+   - **Age handling:** `ageYears` is required, validated, edited and stored
+     per session, but the selected standard gross equations depend on weight,
+     duration and machine settings, not age; changing age alone leaves kcal
+     unchanged (no invented age factor). `resolveCardioPresets(profile)`
+     returns `{ ageYears, weightKg }` using `profile.ageYears` /
+     `profile.weightKg` when each is finite and `> 0`, otherwise the defaults
+     `22` years and `85` kg independently.
+
+2. **P11-AC-2 (Cardio persistence and migration 0005; P11-T2):** Reversible
+   SQL migrations `supabase/migrations/0005_phase11_up.sql` and
+   `0005_phase11_down.sql` create and drop only `public.cardio_sessions`
+   (`id uuid primary key`, `local_date date not null`, `created_at timestamptz
+   not null default now()`, `machine text not null check (machine in ('bike',
+   'treadmill'))`, `duration_min numeric not null check (duration_min > 0)`,
+   `age_years numeric not null check (age_years > 0)`, `weight_kg numeric not
+   null check (weight_kg > 0)`, `kcal numeric not null check (kcal >= 0)`,
+   `resistance_level numeric check (resistance_level between 1 and 25)`,
+   `cadence_rpm numeric check (cadence_rpm > 0)`, `incline_deg numeric check
+   (incline_deg >= 0 and incline_deg <= 15)`, `speed_kmh numeric check
+   (speed_kmh > 0)`, `distance_km numeric check (distance_km > 0)`, and an
+   index on `local_date`). `PersistenceBackend`, the in-memory fallback and
+   the PostgREST adapter implement `listCardioSessions(localDate)` (ordered
+   by `createdAt` then `id`), `listAllCardioSessions()` (chronological),
+   `createCardioSession(input)`, `updateCardioSession(id, input)` (preserves
+   `id`, `localDate`, `createdAt`; returns `null` when missing) and
+   `deleteCardioSession(id)` (returns `false` when missing); `src/lib/store.ts`
+   exports the types and wrappers. Cardio inputs are validated and `kcal` is
+   computed server-side via `calculateCardioKcal` (caller-supplied kcal is
+   ignored); invalid or machine-mismatched inputs reject without saving;
+   bike sessions require `resistanceLevel` and null treadmill fields, and
+   treadmill sessions require `inclineDeg` + `speedKmh` and null bike fields.
+   PostgREST maps `cardio_sessions` snake_case columns to camelCase
+   `CardioSession` (`id`, `localDate`, `createdAt`, `machine`, `durationMin`,
+   `ageYears`, `weightKg`, `kcal`, `resistanceLevel`, `cadenceRpm`,
+   `inclineDeg`, `speedKmh`, `distanceKm`). This phase explicitly supersedes
+   only the migration-file allowlist portions of the earlier "migrations stay
+   0001–0004" guards: the six prior-phase guards
+   (`tests/phase5-store-postgrest`, `phase6-controls`,
+   `phase7-server-render`, `phase8-scaling`, `phase9-layout-controls`,
+   `phase10-evidence`) are extended mechanically to expect the new
+   `0005_phase11_up/down.sql` pair without weakening any other assertion;
+   runtime dependencies remain exactly `barcode-detector`, `next`, `react`,
+   `react-dom`.
+
+3. **P11-AC-3 (Day view data and server actions; P11-T3):** `DayView` gains
+   `cardioSessions: CardioSession[]` (the viewed date's sessions, ordered) and
+   `cardioKcalTotal: number` (integer sum of that date's session `kcal`, `0`
+   when none). `loadDashboardData` reads the viewed date's sessions alongside
+   its existing reads (at most one cardio read per request; a backend missing
+   `listCardioSessions` is treated as empty without issuing a call so existing
+   Phase 7/8 test doubles and operation-count bounds stay green);
+   `loadTrendsData`, 7/30-day series, daily log totals, streak, weekly dots,
+   badges, XP and quests remain food-only. `src/app/actions.ts` adds
+   session-guarded server actions `logCardioSession(input, deviceToday?)`,
+   `editCardioSession(id, input, deviceToday?)` and
+   `deleteCardioSessionAction(id, localDate?, deviceToday?)`: each validates,
+   recomputes kcal server-side, persists, and returns a refreshed
+   `DashboardMutationResult` (`day` + `trends` snapshot) with the affected
+   date's updated `cardioSessions`/`cardioKcalTotal`; invalid input rejects or
+   returns an error without mutating; multiple sessions per date, backdated
+   `localDate`, editing/deleting past sessions and HTTP/action behavior follow
+   existing patterns (`requireSession()`); cardio mutations never alter food
+   entries, targets, settings, TDEE profile, streaks or gamification.
+
+4. **P11-AC-4 (Gym cardio card UI; P11-T4):** The home dashboard renders a
+   dedicated collapsible **Gym cardio** card directly below the day's food
+   entries (`EntriesSection`) and before Favorites & Recent, History & Trends,
+   Manual entry, TDEE and Settings. Its heading is an accessible disclosure
+   button (`aria-expanded`, `aria-controls="gym-cardio-panel"`), collapsed by
+   default, with an always-visible summary of the viewed date's total kcal
+   and session count. Opening the panel shows a machine chooser
+   (`Technogym bike` / `Treadmill`) and uniquely labelled numeric fields:
+   `Cardio age (years)`, `Cardio weight (kg)`, `Duration (minutes)`, plus
+   bike `Resistance level (1–25)` / `Cadence (RPM, optional)` or treadmill
+   `Incline (degrees)` / `Speed (km/h)` / `Distance (km, optional)`. Age and
+   weight initial values come from the viewed day's saved
+   `settings.tdeeProfile` when present (`resolveCardioPresets`), otherwise
+   22 years / 85 kg; the fields are editable, apply only to the current form
+   or session, and never change the TDEE profile or settings; the form
+   re-seeds from the presets after a successful add or date change, while
+   editing an existing session loads that session's stored age/weight and
+   settings. Valid input immediately displays the live computed estimate
+   (`Estimated burn: N kcal`, matching `calculateCardioKcal`) with no network
+   call; incomplete/invalid input shows an accessible inline `role="alert"`
+   error and disables submit; `Log session` is disabled while busy (no
+   double-submit), announces success via the existing `aria-live` status
+   region, saves on the viewed `localDate`, updates the list/total/hero
+   immediately and resets the form. Saved sessions render chronologically
+   with machine, duration, machine settings, age/weight, kcal and time, plus
+   `Edit` (loads the form; `Save changes` updates the same session id and
+   recomputes kcal; `Cancel` exits edit mode) and `Delete` (removes the
+   session and updates totals); multiple sessions per date are supported and
+   date navigation shows that date's sessions and total. The card follows the
+   existing control/token system, is keyboard operable, has effective touch
+   targets `>= 44px`, and has no horizontal overflow at 360x800 or 412x915.
+
+5. **P11-AC-5 (Hero Burned/Net and isolation from food/gamification;
+   P11-T4):** When the viewed date has cardio kcal `> 0`, the calorie hero
+   shows `Burned: N kcal` and `Net: M kcal` where `M` is the food kcal total
+   minus cardio kcal (rounded with `r0`, and allowed to be negative); when
+   cardio kcal is `0`, existing hero markup and behavior are unchanged.
+   The calorie ring/percentage/colour/status chip and macro bars continue to
+   use food totals versus the unchanged target only; cardio kcal is never
+   added to food entries, daily log totals, target snapshots, TDEE profile or
+   calculator, streak, weekly target-hit dots, badges, XP/quests or 7/30-day
+   calorie series. Adding, editing or deleting a session updates the hero
+   Burned/Net figures immediately from the refreshed snapshot, including the
+   server-rendered initial dashboard data.
+
+6. **P11-AC-6 (Backdating, CSV/JSON export and docs; P11-T5):**
+   `buildJsonExport` accepts optional `cardioSessions` (default `[]`) and
+   `/api/export?format=json` loads all sessions and includes a chronological
+   `cardioSessions` array with the stored session fields while preserving
+   `schemaVersion: 1`, all existing export fields, unit metadata, and secret
+   exclusions. `buildCsvExport(entries, cardioSessions = [])` and
+   `/api/export?format=csv` remain compatible with the existing 12-column
+   contract when no cardio sessions exist (identical header and rows); when at
+   least one cardio session exists, the header appends
+   `record_type,machine,duration_min,age_years,weight_kg,resistance_level,cadence_rpm,incline_deg,speed_kmh,distance_km`,
+   food rows append `food` plus empty cardio cells, and cardio rows use
+   `record_type=cardio`, blank food-only fields, `name` `"Cardio: treadmill"`
+   or `"Cardio: Technogym bike"`, the session `kcal`, and the cardio values in
+   the appended columns; rows are ordered chronologically by `local_date` then
+   `created_at` with RFC-4180 escaping; attachment/no-store/auth behavior is
+   unchanged. Cardio follows the viewed date and backdating (cardio actions
+   and export) while 7/30-day history charts stay food-only. `README.md` gains
+   a Phase 11 section (cardio models/formulas, presets, migration 0005
+   apply/rollback, net display, export behavior) and `RELEASE_CHECKLIST.md`
+   references the Phase 11 tests/migration manual check; existing docs guards
+   stay green.
+
+7. **P11-AC-7 (Validation evidence and rollback; P11-T5):** Phase 11 checks
+   live in `tests/phase11-*.test.mjs` and `e2e/phase11.spec.ts` (Playwright
+   project `phase11` on port `3111`, `NEXT_DIST_DIR=.next-e2e/phase11`);
+   `npm run gate` (lint, typecheck, full unit/acceptance suite, production
+   build), `npm run test:e2e`, `npm run audit:secrets` and `npm run test:perf`
+   pass; production build smoke passes; runtime dependencies stay unchanged.
+   `TASKS.md` adds `Phase 11 implementation validation` recording the
+   `P11-AC-1..P11-AC-7` evidence, commands and results, and
+   `Phase 11 manual validation` listing deferred user-executed checks
+   `P11-MV-1..P11-MV-3` (live Supabase apply/rollback of 0005, physical phone
+   check, optional Technogym readout comparison) which are never recorded as
+   passed. Rollback is documented: `0005_phase11_down.sql` drops only
+   `cardio_sessions` and app rollback promotes the previous deployment/reverts
+   the Phase 11 commits. No push, PR, merge or deploy occurs without explicit
+   Board approval.
+
 ## In scope
 
 - Installable mobile-first PWA on the S26 Plus home screen; Firefox Android
@@ -1155,6 +1346,13 @@ acceptance contract (2026-12-24)"):
   fallback, delete + Undo, Favorites/Recent one-tap re-logging.
 - History: 7-day and 30-day charts/averages, weight log with trend,
   historical target preservation, CSV/JSON export.
+- Daily gym cardio area ("Gym cardio" card below the day's food entries):
+  multiple Technogym bike (resistance level 1–25, optional cadence RPM) and
+  treadmill (incline 0–15 degrees, speed km/h, optional distance km) sessions
+  per day with age/weight presets seeded from the TDEE profile (defaults 22
+  years / 85 kg), editable/session-only, live automatic gross calorie
+  estimates, edit/delete, backdating, hero Burned/Net figures, and inclusion
+  in CSV/JSON export.
 - Metric-only TDEE calculator at full `tdeecalculator.net` parity, one-tap
   goal setting, manual target override.
 - Single-user passcode/password login with long-lived secure cookie;
@@ -1174,6 +1372,13 @@ acceptance contract (2026-12-24)"):
 - Offline logging or offline sync; an internet connection is required.
 - Multi-user accounts, sharing, or social features.
 - Tracking nutrients beyond kcal, protein, carbs, and fat.
+- Cardio calories changing daily food totals, goals/targets, TDEE, streaks,
+  weekly target dots, badges or XP; cardio is informational (daily total plus
+  hero Burned/Net) and stays out of the 7/30-day food charts.
+- Technogym console calibration tables, heart-rate/HR-strap integration,
+  manual cardio-kcal overrides or an age-based burn factor (standard gross
+  formulas only for Phase 11; Technogym reference readings may be supplied
+  later for a follow-up).
 - Reliance on Firefox-missing native APIs (`BarcodeDetector`,
   `SpeechRecognition`) for barcode scanning or in-app voice input.
 
@@ -1190,6 +1395,11 @@ acceptance contract (2026-12-24)"):
 - Barcode lookup order Open Food Facts -> Tavily -> label-photo prompt.
 - Every AI-logged entry carries a visible assumption note and passes
   through Preview & Confirm before saving.
+- Gym cardio is metric-only (kg, km/h, degrees, minutes, kcal): treadmill
+  incline is entered in degrees (0–15°) and converted with `tan(angle)`;
+  Technogym bike resistance levels use the 1–25 scale; standard gross ACSM
+  walking and MET/level-based cycling equations from P11-AC-1; no cardio kcal
+  is added to food totals or gamification.
 
 ## Constraints
 

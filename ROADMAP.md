@@ -540,6 +540,95 @@ and Settings are isolated from unrelated state.
   full `npm run gate` + `test:e2e` + `audit:secrets` + `test:perf` and
   production smoke.
 
+## Phase 11: Daily gym cardio tracking (Technogym bike & treadmill) [PLANNED]
+
+Status: **Planned** 2026-12-28 from `SPEC.md` P11-AC-1..P11-AC-7 and
+`ANSWERS.md` Q-021 (RYA-88); awaiting Board approval at the Zone 1 gate.
+Phase branch `factory/phase-11-gym-cardio` (cut from `main` `5bbd493`, with
+this planning-docs commit on top; local only, not pushed).
+
+### Outcome
+
+A dedicated **Gym cardio** area on the home dashboard below the day's food
+entries lets the user log multiple Technogym bike and treadmill sessions per
+day on the viewed date. Each session takes duration, editable age/weight
+pre-filled from the TDEE profile (else 22 years / 85 kg), bike resistance
+level (1–25) + optional cadence, or treadmill incline (0–15°) + speed (km/h)
++ optional distance, and shows a live automatic gross calorie estimate using
+standard ACSM walking and MET/level formulas. Sessions are listed, editable
+and deletable; the card shows the day's total and the calorie hero adds
+Burned/Net when cardio exists. Cardio is included in CSV/JSON export and
+backdating, while food totals, targets, TDEE, streaks, dots, badges and XP
+remain unchanged.
+
+### Included work
+
+- Pure `src/lib/cardio.ts` calculation engine (`calculateCardioKcal`,
+  `resolveCardioPresets`, defaults 22/85) with validated inputs and reference
+  vectors (P11-AC-1).
+- Reversible migration `0005_phase11_up.sql` / `0005_phase11_down.sql` for
+  `public.cardio_sessions`; memory + PostgREST CRUD and validation,
+  `CardioSession` types and store exports; mechanical extension of the six
+  prior-phase migration allowlist guards (P11-AC-2).
+- `DayView.cardioSessions`/`cardioKcalTotal` and guarded viewed-date read in
+  `loadDashboardData`; session-guarded server actions `logCardioSession`,
+  `editCardioSession`, `deleteCardioSessionAction` returning refreshed
+  snapshots; trends/gamification stay food-only (P11-AC-3).
+- Collapsible **Gym cardio** card directly below entries with machine
+  chooser, shared age/weight/duration fields, machine-specific fields, live
+  estimate, validation, busy/double-submit guard, session list with edit and
+  delete, accessible disclosure, 44px targets and phone-viewport layout
+  (P11-AC-4).
+- Hero **Burned/Net** line when cardio > 0; ring/colors/macros/goal stay
+  food-only; immediate updates on add/edit/delete (P11-AC-5).
+- JSON `cardioSessions` export and backward-compatible CSV extension when
+  cardio exists; README/RELEASE_CHECKLIST Phase 11 documentation (P11-AC-6).
+- Phase 11 unit/structural/e2e tests (`tests/phase11-*.test.mjs`,
+  `e2e/phase11.spec.ts`, Playwright project on port 3111), validation
+  evidence in `TASKS.md`, deferred manual checks `P11-MV-1..P11-MV-3`, and
+  rollback notes (P11-AC-7).
+
+### Dependencies and risks
+
+- Depends on `main` at `5bbd493`: TDEE profile persistence
+  (`settings.tdeeProfile`), `DayView`/`loadDashboardData`, hero in
+  `DashboardTop`, `export.ts`, gamification and PostgREST adapter.
+- Prior-phase tests assert the exact migration file list (`0001`–`0004`);
+  Phase 11 explicitly supersedes only those allowlist portions for the new
+  `0005` pair (six test files updated mechanically) — no behavioral
+  assertion is weakened.
+- Existing Phase 7/8 counted fake backends do not implement
+  `listCardioSessions`; the loader must treat a missing method as empty with
+  zero extra calls so operation-count bounds and suites stay green.
+- New UI labels must not collide with existing TDEE (`Age (years)`,
+  `Weight (kg)`) or manual-entry locators; use `Cardio age (years)`,
+  `Cardio weight (kg)`, etc.
+- Formula differences vs Technogym console readouts are accepted for Phase
+  11 (standard gross formulas chosen); optional Technogym readings are
+  deferred calibration, not a blocker.
+
+### Exit criteria
+
+- P11-AC-1..P11-AC-7 pass in automated tests; `npm run gate`,
+  `npm run test:e2e`, `npm run audit:secrets` and `npm run test:perf` pass
+  without weakening existing Phase 1–10 tests; no new runtime dependencies.
+- Independent Verifier returns `PASS` at the phase HEAD with
+  `.pipeline/verify-<short-sha>.md`; only then are TASKS/ROADMAP marked
+  complete.
+- Deferred live/device/Technogym checks are listed and never recorded as
+  passed; no push/PR/merge/deploy happens without explicit Board approval.
+
+### Validation
+
+- Automated: `npm run gate` (lint, typecheck, `node --test tests/*.test.mjs`,
+  production build), `npm run test:e2e` (including `phase11` on port 3111),
+  `npm run audit:secrets`, `npm run test:perf`; targeted
+  `node --test tests/phase11-*.test.mjs`.
+- Manual (deferred, user-executed): P11-MV-1 live Supabase 0005
+  apply/rollback + production export check; P11-MV-2 physical S26 Plus
+  Firefox Android check; P11-MV-3 optional Technogym settings → kcal
+  comparison.
+
 ## Unresolved decisions
 
 Recorded rather than guessed; each blocks only its named phase task(s).
